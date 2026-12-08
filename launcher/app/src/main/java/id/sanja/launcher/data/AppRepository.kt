@@ -3,7 +3,7 @@
  * - Purpose: App inventory, shortcuts, launch actions, and pure search/recent/favorite helpers.
  * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView.
  * - Dependencies: android.content.pm.LauncherApps, PackageManager, kotlinx.coroutines.flow.StateFlow.
- * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, searchApps, recentApps, defaultFavoriteKeys.
+ * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
  * - Side effects: Registers LauncherApps.Callback; queries LauncherApps/PackageManager; launches activities/shortcuts.
  */
 package id.sanja.launcher.data
@@ -162,27 +162,43 @@ fun sectionOf(label: String): Char {
 
 private val WORD_DELIMITERS = Regex("[^\\p{L}\\p{N}]+")
 
+fun resolveFavoriteLabel(
+    app: AppRepository.InstalledApp,
+    customLabels: Map<String, String>,
+): String = customLabels[app.key]?.trim()?.takeIf { it.isNotEmpty() } ?: app.label
+
+private fun matchLabelRank(labelLower: String, q: String): Int? = when {
+    labelLower.startsWith(q) -> 0
+    labelLower.split(WORD_DELIMITERS).any { it.isNotEmpty() && it.startsWith(q) } -> 1
+    labelLower.contains(q) -> 2
+    else -> null
+}
+
 /**
- * Rank matching apps by relevance:
+ * Rank matching apps by relevance (checking both custom favorite label and original label):
  *   0 = label starts with query
  *   1 = any word in label starts with query
  *   2 = label contains query
  *   3 = package name contains query
  */
-fun searchApps(apps: List<AppRepository.InstalledApp>, rawQuery: String): List<AppRepository.InstalledApp> {
+fun searchApps(
+    apps: List<AppRepository.InstalledApp>,
+    rawQuery: String,
+    customLabels: Map<String, String> = emptyMap(),
+): List<AppRepository.InstalledApp> {
     val q = rawQuery.trim().lowercase()
     if (q.isEmpty()) return emptyList()
 
     val scored = ArrayList<Pair<Int, AppRepository.InstalledApp>>()
     for (app in apps) {
         val labelLower = app.label.lowercase()
-        val rank = when {
-            labelLower.startsWith(q) -> 0
-            labelLower.split(WORD_DELIMITERS).any { it.isNotEmpty() && it.startsWith(q) } -> 1
-            labelLower.contains(q) -> 2
-            app.component.packageName.lowercase().contains(q) -> 3
-            else -> continue
-        }
+        val origRank = matchLabelRank(labelLower, q)
+        val customRank = customLabels[app.key]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { matchLabelRank(it.lowercase(), q) }
+        val pkgRank = if (app.component.packageName.lowercase().contains(q)) 3 else null
+        val rank = listOfNotNull(origRank, customRank, pkgRank).minOrNull() ?: continue
         scored.add(rank to app)
     }
     scored.sortWith(compareBy<Pair<Int, AppRepository.InstalledApp>>({ it.first }, { it.second.label.lowercase() }))

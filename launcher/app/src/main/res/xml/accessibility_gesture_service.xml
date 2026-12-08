@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Header Doc:
+- Purpose: Minimal AccessibilityService metadata for screen lock and status bar gestures without reading window content.
+- Used by: AndroidManifest (.gesture.LauncherAccessibilityService).
+- Dependencies: strings.xml (accessibility_service_desc).
+- Public entries: accessibility-service resource configuration.
+- Side effects: None.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_desc"
+    android:notificationTimeout="100" />

@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: Pull-down search surface with pill toolbar (menu/clear), ranked search results, and two-line recent installs.
+ * - Purpose: Pull-down search surface with pill toolbar (menu/clear), ranked search results (including custom favorite names), and two-line recent installs.
  * - Used by: HomeActivity.
  * - Dependencies: AppRepository, IconLoader, Tokens, strings.xml, searchApps(), recentApps().
  * - Public entries: SearchOverlayView (isOpen, updateApps, updateInsets, open, close).
@@ -62,6 +62,7 @@ class SearchOverlayView(
 ) : FrameLayout(context) {
 
     private var allApps: List<AppRepository.InstalledApp> = emptyList()
+    private var customLabels: Map<String, String> = emptyMap()
 
     private val searchBar: LinearLayout
     private val queryInput: EditText
@@ -154,8 +155,7 @@ class SearchOverlayView(
             adapter = searchAdapter
             clipToPadding = false
             itemAnimator = null
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(context.dp(Tokens.FADING_EDGE_DP))
+            isVerticalFadingEdgeEnabled = false
             overScrollMode = View.OVER_SCROLL_ALWAYS
             setPadding(
                 context.dp(Tokens.LIST_INSET_START),
@@ -258,8 +258,12 @@ class SearchOverlayView(
         }
     }
 
-    fun updateApps(apps: List<AppRepository.InstalledApp>) {
+    fun updateApps(
+        apps: List<AppRepository.InstalledApp>,
+        labels: Map<String, String> = emptyMap(),
+    ) {
         allApps = apps
+        customLabels = labels
         if (isOpen) refreshResults()
     }
 
@@ -307,7 +311,7 @@ class SearchOverlayView(
         if (raw.isBlank()) {
             searchAdapter.submit(recentApps(allApps, context.packageName), isRecentMode = true)
         } else {
-            searchAdapter.submit(searchApps(allApps, raw), isRecentMode = false)
+            searchAdapter.submit(searchApps(allApps, raw, customLabels), isRecentMode = false)
         }
         resultsList.scrollToPosition(0)
     }

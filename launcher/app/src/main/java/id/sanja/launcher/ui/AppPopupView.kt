@@ -1,7 +1,7 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style in-place app pop-up card showing app shortcuts and core actions.
- * - Used by: HomeActivity (on swipe-right or long-press of any app row).
+ * - Purpose: Niagara-style in-place app pop-up card showing app shortcuts and core actions (including favorite rename).
+ * - Used by: HomeActivity (on long-press of any app row).
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
  * - Side effects: Animates card presentation; dispatches PopupAction callbacks to HomeActivity.
@@ -47,6 +47,7 @@ class AppPopupView(
         data class LaunchShortcut(val shortcut: ShortcutInfo, val source: View) : PopupAction
         data class ToggleFavorite(val app: AppRepository.InstalledApp) : PopupAction
         data class MoveFavorite(val app: AppRepository.InstalledApp, val delta: Int) : PopupAction
+        data class RenameApp(val app: AppRepository.InstalledApp) : PopupAction
         data class ToggleHidden(val app: AppRepository.InstalledApp) : PopupAction
         data class OpenAppInfo(val app: AppRepository.InstalledApp) : PopupAction
         data class UninstallApp(val app: AppRepository.InstalledApp) : PopupAction
@@ -114,6 +115,7 @@ class AppPopupView(
 
     fun show(
         app: AppRepository.InstalledApp,
+        displayLabel: String = app.label,
         isFavorite: Boolean,
         isHidden: Boolean,
         canMoveUp: Boolean,
@@ -147,7 +149,7 @@ class AppPopupView(
             layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(40))
         }
         val title = TextView(context).apply {
-            text = app.label
+            text = displayLabel
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
             setTextColor(primary)
@@ -241,6 +243,21 @@ class AppPopupView(
                 ) {
                     dismiss()
                     onAction(PopupAction.MoveFavorite(app, +1))
+                },
+            )
+        }
+
+        if (isFavorite) {
+            rowsContainer.addView(
+                buildActionRow(
+                    symbol = "\u270E",
+                    label = context.getString(R.string.action_rename),
+                    primary = primary,
+                    accent = muted,
+                    isDarkSurface = isDarkSurface,
+                ) {
+                    dismiss()
+                    onAction(PopupAction.RenameApp(app))
                 },
             )
         }

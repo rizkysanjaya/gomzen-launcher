@@ -1,15 +1,21 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences (ordered favorites, hidden apps, label/clock toggles).
- * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView.
- * - Dependencies: android.content.SharedPreferences, org.json.JSONArray.
- * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, hidden, isHidden, toggleHidden, hideFavoriteLabels, setHideFavoriteLabels, clock24Hour, setClock24Hour, reset).
+ * - Purpose: Persists core Niagara preferences (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, and custom widgets).
+ * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository.
+ * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem.
+ * - Public entries: LauncherPrefs (favorites, customLabels, hidden, hideFavoriteLabels, clock24Hour, showWeather, useFahrenheit, weatherLocation, cachedWeather, showMediaPlayer, doubleTapToLock, swipeDownStatusBar, swipeUpSearch, homeLayout, customWidgets, reset).
  * - Side effects: Reads and writes SharedPreferences ("niagara_core").
  */
 package id.sanja.launcher.data
 
 import android.content.Context
+import id.sanja.launcher.model.CustomWidgetItem
+import id.sanja.launcher.model.HomeLayoutConfig
+import id.sanja.launcher.weather.WeatherLocation
+import id.sanja.launcher.weather.WeatherSnapshot
 import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
 
 class LauncherPrefs(context: Context) {
 
@@ -78,6 +84,36 @@ class LauncherPrefs(context: Context) {
 
     fun hideFavoriteLabels(): Boolean = prefs.getBoolean(KEY_HIDE_FAV_LABELS, false)
 
+    fun customLabels(): Map<String, String> {
+        val raw = prefs.getString(KEY_CUSTOM_LABELS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val map = LinkedHashMap<String, String>(obj.length())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k).trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun customLabel(key: String): String? = customLabels()[key]
+
+    fun setCustomLabel(key: String, label: String?, defaultLabel: String? = null) {
+        val map = customLabels().toMutableMap()
+        val trimmed = label?.trim().orEmpty()
+        if (trimmed.isEmpty() || (defaultLabel != null && trimmed == defaultLabel)) {
+            map.remove(key)
+        } else {
+            map[key] = trimmed
+        }
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
+    }
+
     fun setHideFavoriteLabels(hide: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_FAV_LABELS, hide).apply()
     }
@@ -98,6 +134,151 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putInt(KEY_CLOCK_24H, encoded).apply()
     }
 
+    fun showWeather(): Boolean = prefs.getBoolean(KEY_SHOW_WEATHER, true)
+
+    fun setShowWeather(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_WEATHER, show).apply()
+    }
+
+    fun useFahrenheit(): Boolean {
+        if (prefs.contains(KEY_USE_FAHRENHEIT)) {
+            return prefs.getBoolean(KEY_USE_FAHRENHEIT, false)
+        }
+        return Locale.getDefault().country in FAHRENHEIT_COUNTRIES
+    }
+
+    fun setUseFahrenheit(fahrenheit: Boolean) {
+        prefs.edit().putBoolean(KEY_USE_FAHRENHEIT, fahrenheit).apply()
+    }
+
+    fun weatherLocation(): WeatherLocation? {
+        val raw = prefs.getString(KEY_WEATHER_LOCATION, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            WeatherLocation(
+                lat = obj.getDouble("lat"),
+                lon = obj.getDouble("lon"),
+                cityName = obj.optString("city", ""),
+                isManual = obj.optBoolean("manual", false),
+            )
+        }.getOrNull()
+    }
+
+    fun setWeatherLocation(loc: WeatherLocation?) {
+        if (loc == null) {
+            prefs.edit().remove(KEY_WEATHER_LOCATION).apply()
+            return
+        }
+        val obj = JSONObject()
+            .put("lat", loc.lat)
+            .put("lon", loc.lon)
+            .put("city", loc.cityName)
+            .put("manual", loc.isManual)
+        prefs.edit().putString(KEY_WEATHER_LOCATION, obj.toString()).apply()
+    }
+
+    fun cachedWeather(): WeatherSnapshot? {
+        val raw = prefs.getString(KEY_WEATHER_CACHE, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            WeatherSnapshot(
+                tempC = obj.getDouble("tempC"),
+                apparentTempC = obj.getDouble("apparentTempC"),
+                highC = obj.getDouble("highC"),
+                lowC = obj.getDouble("lowC"),
+                weatherCode = obj.getInt("weatherCode"),
+                isDay = obj.optBoolean("isDay", true),
+                cityName = obj.optString("city", ""),
+                fetchedAtMs = obj.getLong("fetchedAtMs"),
+            )
+        }.getOrNull()
+    }
+
+    fun setCachedWeather(snapshot: WeatherSnapshot?) {
+        if (snapshot == null) {
+            prefs.edit().remove(KEY_WEATHER_CACHE).apply()
+            return
+        }
+        val obj = JSONObject()
+            .put("tempC", snapshot.tempC)
+            .put("apparentTempC", snapshot.apparentTempC)
+            .put("highC", snapshot.highC)
+            .put("lowC", snapshot.lowC)
+            .put("weatherCode", snapshot.weatherCode)
+            .put("isDay", snapshot.isDay)
+            .put("city", snapshot.cityName)
+            .put("fetchedAtMs", snapshot.fetchedAtMs)
+        prefs.edit().putString(KEY_WEATHER_CACHE, obj.toString()).apply()
+    }
+
+    fun showMediaPlayer(): Boolean = prefs.getBoolean(KEY_SHOW_MEDIA_PLAYER, true)
+
+    fun setShowMediaPlayer(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_MEDIA_PLAYER, show).apply()
+    }
+
+    fun doubleTapToLock(): Boolean = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true)
+
+    fun setDoubleTapToLock(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DOUBLE_TAP_LOCK, enabled).apply()
+    }
+
+    fun swipeDownStatusBar(): Boolean = prefs.getBoolean(KEY_SWIPE_DOWN_STATUS_BAR, true)
+
+    fun setSwipeDownStatusBar(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SWIPE_DOWN_STATUS_BAR, enabled).apply()
+    }
+
+    fun swipeUpSearch(): Boolean = prefs.getBoolean(KEY_SWIPE_UP_SEARCH, true)
+
+    fun setSwipeUpSearch(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SWIPE_UP_SEARCH, enabled).apply()
+    }
+
+    fun homeLayout(): HomeLayoutConfig =
+        HomeLayoutConfig.fromJson(prefs.getString(KEY_HOME_LAYOUT, null))
+
+    fun setHomeLayout(config: HomeLayoutConfig) {
+        prefs.edit().putString(KEY_HOME_LAYOUT, config.sanitized().toJson().toString()).apply()
+    }
+
+    fun customWidgets(): List<CustomWidgetItem> =
+        CustomWidgetItem.decodeList(prefs.getString(KEY_CUSTOM_WIDGETS, null))
+
+    fun setCustomWidgets(items: List<CustomWidgetItem>) {
+        prefs.edit().putString(KEY_CUSTOM_WIDGETS, CustomWidgetItem.encodeList(items)).apply()
+    }
+
+    fun addCustomWidget(item: CustomWidgetItem) {
+        val list = customWidgets().filterNot { it.appWidgetId == item.appWidgetId }.toMutableList()
+        list.add(item)
+        setCustomWidgets(list)
+    }
+
+    fun updateCustomWidgetHeight(appWidgetId: Int, heightDp: Int) {
+        val clamped = CustomWidgetItem.clampHeightDp(heightDp)
+        val updated = customWidgets().map {
+            if (it.appWidgetId == appWidgetId) it.copy(heightDp = clamped) else it
+        }
+        setCustomWidgets(updated)
+    }
+
+    fun moveCustomWidget(appWidgetId: Int, delta: Int): Boolean {
+        val list = customWidgets().toMutableList()
+        val index = list.indexOfFirst { it.appWidgetId == appWidgetId }
+        if (index < 0) return false
+        val target = (index + delta).coerceIn(0, list.lastIndex)
+        if (target == index) return false
+        val item = list.removeAt(index)
+        list.add(target, item)
+        setCustomWidgets(list)
+        return true
+    }
+
+    fun removeCustomWidget(appWidgetId: Int) {
+        setCustomWidgets(customWidgets().filterNot { it.appWidgetId == appWidgetId })
+    }
+
     fun reset(defaultFavorites: List<String>) {
         prefs.edit()
             .clear()
@@ -116,8 +297,20 @@ class LauncherPrefs(context: Context) {
     private companion object {
         const val KEY_INITIALIZED = "initialized"
         const val KEY_FAVORITES = "favorite_keys"
+        const val KEY_CUSTOM_LABELS = "custom_labels"
         const val KEY_HIDDEN = "hidden_keys"
         const val KEY_HIDE_FAV_LABELS = "hide_fav_labels"
         const val KEY_CLOCK_24H = "clock_24h"
+        const val KEY_SHOW_WEATHER = "show_weather"
+        const val KEY_USE_FAHRENHEIT = "use_fahrenheit"
+        const val KEY_WEATHER_LOCATION = "weather_location"
+        const val KEY_WEATHER_CACHE = "weather_cache"
+        const val KEY_SHOW_MEDIA_PLAYER = "show_media_player"
+        const val KEY_DOUBLE_TAP_LOCK = "double_tap_lock"
+        const val KEY_SWIPE_DOWN_STATUS_BAR = "swipe_down_status_bar"
+        const val KEY_SWIPE_UP_SEARCH = "swipe_up_search"
+        const val KEY_HOME_LAYOUT = "home_layout"
+        const val KEY_CUSTOM_WIDGETS = "custom_widgets"
+        val FAHRENHEIT_COUNTRIES = setOf("US", "LR", "MM")
     }
 }

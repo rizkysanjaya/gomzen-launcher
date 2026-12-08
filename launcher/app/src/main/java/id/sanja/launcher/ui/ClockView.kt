@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Custom Paint-drawn clock matching Niagara BasicClockView cap-to-baseline height (125px at 420dpi).
+ * - Purpose: Custom Paint-drawn clock matching Niagara BasicClockView cap-to-baseline height with dynamic text sizing.
  * - Used by: HomeAdapter.
  * - Dependencies: Tokens, WallpaperTheme.
- * - Public entries: ClockView (setTime, applyPalette).
- * - Side effects: Triggers requestLayout()/invalidate() when time string or palette changes.
+ * - Public entries: ClockView (setTime, setTextSizeDp, applyPalette).
+ * - Side effects: Triggers requestLayout()/invalidate() when time string, size, or palette changes.
  */
 package id.sanja.launcher.ui
 
@@ -45,6 +45,15 @@ class ClockView(context: Context) : View(context) {
         if (timeText == text) return
         timeText = text
         contentDescription = text
+        requestLayout()
+        invalidate()
+    }
+
+    fun setTextSizeDp(sizeDp: Float) {
+        val targetPx = sizeDp * density
+        if (paint.textSize == targetPx) return
+        paint.textSize = targetPx
+        paint.getTextBounds("00:00", 0, 5, heightBounds)
         requestLayout()
         invalidate()
     }

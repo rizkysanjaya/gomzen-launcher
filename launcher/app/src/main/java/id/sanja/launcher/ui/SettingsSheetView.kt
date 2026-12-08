@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Minimal core Niagara settings bottom sheet (default home, label/clock toggles, favorites & hidden apps).
- * - Used by: HomeActivity (opened from Search menu button or clock header long-press).
+ * - Purpose: Minimal core Niagara settings bottom sheet (default home, move widget, custom widgets, label/clock/weather/media/gesture toggles, favorites & rename, hidden apps).
+ * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, Tokens, strings.xml.
- * - Public entries: SettingsSheetView (Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility; dispatches preference/favorites/hidden callbacks to HomeActivity.
+ * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
+ * - Side effects: Animates sheet visibility; dispatches preference/favorites/hidden/weather/media/gesture/layout/widget callbacks to HomeActivity.
  */
 package id.sanja.launcher.ui
 
@@ -42,11 +42,42 @@ class SettingsSheetView(
     private val callbacks: Callbacks,
 ) : FrameLayout(context) {
 
+    data class SettingsState(
+        val apps: List<AppRepository.InstalledApp>,
+        val favoriteKeys: Set<String>,
+        val customLabels: Map<String, String>,
+        val hiddenKeys: Set<String>,
+        val hideFavoriteLabels: Boolean,
+        val use24Hour: Boolean,
+        val showWeather: Boolean,
+        val weatherLocationLabel: String,
+        val useFahrenheit: Boolean,
+        val showMediaPlayer: Boolean,
+        val hasMediaAccess: Boolean,
+        val doubleTapToLock: Boolean,
+        val swipeDownStatusBar: Boolean,
+        val swipeUpSearch: Boolean,
+        val hasAccessibilityAccess: Boolean,
+        val palette: WallpaperTheme.Palette,
+    )
+
     interface Callbacks {
         fun onSetDefaultHome()
+        fun onOpenMoveWidget()
+        fun onOpenAddWidget()
         fun onToggleHideFavoriteLabels(hide: Boolean)
         fun onClock24HourChanged(use24Hour: Boolean)
+        fun onToggleShowWeather(show: Boolean)
+        fun onConfigureWeatherLocation()
+        fun onToggleFahrenheit(fahrenheit: Boolean)
+        fun onToggleShowMediaPlayer(show: Boolean)
+        fun onGrantMediaAccess()
+        fun onToggleDoubleTapLock(enabled: Boolean)
+        fun onToggleSwipeDownStatusBar(enabled: Boolean)
+        fun onToggleSwipeUpSearch(enabled: Boolean)
+        fun onOpenAccessibilitySettings()
         fun onToggleFavorite(app: AppRepository.InstalledApp)
+        fun onRenameFavorite(app: AppRepository.InstalledApp)
         fun onToggleHidden(app: AppRepository.InstalledApp)
         fun onResetDefaults()
         fun onDismissed()
@@ -108,15 +139,8 @@ class SettingsSheetView(
         sheet.setPadding(0, context.dp(10), 0, bottomInset + context.dp(16))
     }
 
-    fun open(
-        apps: List<AppRepository.InstalledApp>,
-        favoriteKeys: Set<String>,
-        hiddenKeys: Set<String>,
-        hideFavoriteLabels: Boolean,
-        use24Hour: Boolean,
-        palette: WallpaperTheme.Palette,
-    ) {
-        refresh(apps, favoriteKeys, hiddenKeys, hideFavoriteLabels, use24Hour, palette)
+    fun open(state: SettingsState) {
+        refresh(state)
         if (isOpen) return
         animate().cancel()
         sheet.animate().cancel()
@@ -136,15 +160,8 @@ class SettingsSheetView(
             .start()
     }
 
-    fun refresh(
-        apps: List<AppRepository.InstalledApp>,
-        favoriteKeys: Set<String>,
-        hiddenKeys: Set<String>,
-        hideFavoriteLabels: Boolean,
-        use24Hour: Boolean,
-        palette: WallpaperTheme.Palette,
-    ) {
-        val isDarkSurface = palette.isDarkWallpaper
+    fun refresh(state: SettingsState) {
+        val isDarkSurface = state.palette.isDarkWallpaper
         val bgColor = if (isDarkSurface) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
         val primary = if (isDarkSurface) Tokens.TEXT_LIGHT else Tokens.TEXT_DARK
         val muted = if (isDarkSurface) Tokens.TEXT_LIGHT_MUTED else Tokens.TEXT_DARK_MUTED
@@ -208,9 +225,25 @@ class SettingsSheetView(
         )
 
         body.addView(
+            buildSimpleRow(
+                label = context.getString(R.string.settings_move_widget),
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { callbacks.onOpenMoveWidget() },
+        )
+
+        body.addView(
+            buildSimpleRow(
+                label = context.getString(R.string.action_add_widget),
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { callbacks.onOpenAddWidget() },
+        )
+
+        body.addView(
             buildSwitchRow(
                 label = context.getString(R.string.settings_hide_fav_labels),
-                checked = hideFavoriteLabels,
+                checked = state.hideFavoriteLabels,
                 primary = primary,
                 isDarkSurface = isDarkSurface,
             ) { isChecked -> callbacks.onToggleHideFavoriteLabels(isChecked) },
@@ -219,11 +252,107 @@ class SettingsSheetView(
         body.addView(
             buildSwitchRow(
                 label = context.getString(R.string.settings_24h_clock),
-                checked = use24Hour,
+                checked = state.use24Hour,
                 primary = primary,
                 isDarkSurface = isDarkSurface,
             ) { isChecked -> callbacks.onClock24HourChanged(isChecked) },
         )
+
+        body.addView(
+            buildSwitchRow(
+                label = context.getString(R.string.settings_show_weather),
+                checked = state.showWeather,
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { isChecked -> callbacks.onToggleShowWeather(isChecked) },
+        )
+
+        if (state.showWeather) {
+            body.addView(
+                buildValueRow(
+                    label = context.getString(R.string.settings_weather_location),
+                    value = state.weatherLocationLabel,
+                    primary = primary,
+                    muted = muted,
+                    isDarkSurface = isDarkSurface,
+                    indented = true,
+                ) { callbacks.onConfigureWeatherLocation() },
+            )
+            body.addView(
+                buildSwitchRow(
+                    label = context.getString(R.string.settings_weather_fahrenheit),
+                    checked = state.useFahrenheit,
+                    primary = primary,
+                    isDarkSurface = isDarkSurface,
+                    indented = true,
+                ) { isChecked -> callbacks.onToggleFahrenheit(isChecked) },
+            )
+        }
+
+        body.addView(
+            buildSwitchRow(
+                label = context.getString(R.string.settings_show_media_player),
+                checked = state.showMediaPlayer,
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { isChecked -> callbacks.onToggleShowMediaPlayer(isChecked) },
+        )
+
+        if (state.showMediaPlayer && !state.hasMediaAccess) {
+            body.addView(
+                buildSimpleRow(
+                    label = context.getString(R.string.settings_media_grant_access),
+                    primary = Tokens.ACCENT_BLUE,
+                    isDarkSurface = isDarkSurface,
+                    indented = true,
+                ) { callbacks.onGrantMediaAccess() },
+            )
+        }
+
+        body.addView(divider(dividerColor))
+
+        // Home screen gestures section
+        body.addView(sectionTitle(context.getString(R.string.settings_gestures_section), muted))
+
+        body.addView(
+            buildSwitchRow(
+                label = context.getString(R.string.settings_double_tap_lock),
+                checked = state.doubleTapToLock,
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { isChecked -> callbacks.onToggleDoubleTapLock(isChecked) },
+        )
+
+        body.addView(
+            buildSwitchRow(
+                label = context.getString(R.string.settings_swipe_down_status_bar),
+                checked = state.swipeDownStatusBar,
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { isChecked -> callbacks.onToggleSwipeDownStatusBar(isChecked) },
+        )
+
+        body.addView(
+            buildSwitchRow(
+                label = context.getString(R.string.settings_swipe_up_search),
+                checked = state.swipeUpSearch,
+                primary = primary,
+                isDarkSurface = isDarkSurface,
+            ) { isChecked -> callbacks.onToggleSwipeUpSearch(isChecked) },
+        )
+
+        if ((state.doubleTapToLock || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
+            body.addView(
+                buildSimpleRow(
+                    label = context.getString(R.string.settings_enable_accessibility),
+                    primary = Tokens.ACCENT_BLUE,
+                    isDarkSurface = isDarkSurface,
+                    indented = true,
+                ) { callbacks.onOpenAccessibilitySettings() },
+            )
+        }
+
+        body.addView(divider(dividerColor))
 
         body.addView(
             buildSimpleRow(
@@ -237,7 +366,7 @@ class SettingsSheetView(
 
         // Hidden apps section
         body.addView(sectionTitle(context.getString(R.string.settings_hidden_apps), muted))
-        val hiddenApps = apps.filter { it.key in hiddenKeys }
+        val hiddenApps = state.apps.filter { it.key in state.hiddenKeys }
         if (hiddenApps.isEmpty()) {
             val none = TextView(context).apply {
                 setText(R.string.settings_no_hidden)
@@ -251,10 +380,12 @@ class SettingsSheetView(
                 body.addView(
                     buildAppToggleRow(
                         app = app,
+                        displayLabel = app.label,
                         badge = context.getString(R.string.action_unhide_app),
                         badgeColor = Tokens.ACCENT_BLUE,
                         primary = primary,
                         isDarkSurface = isDarkSurface,
+                        onLongClick = null,
                     ) { callbacks.onToggleHidden(app) },
                 )
             }
@@ -262,18 +393,25 @@ class SettingsSheetView(
 
         body.addView(divider(dividerColor))
 
-        // Favorites curation section
+        // Favorites curation section (long-press starred favorite to rename)
         body.addView(sectionTitle(context.getString(R.string.settings_manage_favorites), muted))
-        val visibleApps = apps.filter { it.key !in hiddenKeys }
+        val visibleApps = state.apps.filter { it.key !in state.hiddenKeys }
         for (app in visibleApps) {
-            val isFav = app.key in favoriteKeys
+            val isFav = app.key in state.favoriteKeys
+            val display = if (isFav) state.customLabels[app.key] ?: app.label else app.label
             body.addView(
                 buildAppToggleRow(
                     app = app,
+                    displayLabel = display,
                     badge = if (isFav) "\u2605" else "\u2606",
                     badgeColor = if (isFav) Tokens.ACCENT_BLUE else muted,
                     primary = primary,
                     isDarkSurface = isDarkSurface,
+                    onLongClick = if (isFav) {
+                        { callbacks.onRenameFavorite(app) }
+                    } else {
+                        null
+                    },
                 ) { callbacks.onToggleFavorite(app) },
             )
         }
@@ -307,6 +445,7 @@ class SettingsSheetView(
         label: String,
         primary: Int,
         isDarkSurface: Boolean,
+        indented: Boolean = false,
         onClick: () -> Unit,
     ): TextView = TextView(context).apply {
         text = label
@@ -316,8 +455,52 @@ class SettingsSheetView(
         gravity = Gravity.CENTER_VERTICAL
         background = sheetRipple(isDarkSurface)
         minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-        setPadding(context.dp(24), context.dp(10), context.dp(24), context.dp(10))
+        val startPad = context.dp(if (indented) 40 else 24)
+        setPadding(startPad, context.dp(10), context.dp(24), context.dp(10))
         setOnClickListener { onClick() }
+    }
+
+    private fun buildValueRow(
+        label: String,
+        value: String,
+        primary: Int,
+        muted: Int,
+        isDarkSurface: Boolean,
+        indented: Boolean = false,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = sheetRipple(isDarkSurface)
+            minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
+            val startPad = context.dp(if (indented) 40 else 24)
+            setPadding(startPad, context.dp(10), context.dp(24), context.dp(10))
+        }
+        val labelTv = TextView(context).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            setTextColor(primary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valueTv = TextView(context).apply {
+            text = value
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(muted)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = context.dp(12)
+            }
+        }
+        row.addView(labelTv)
+        row.addView(valueTv)
+        row.setOnClickListener { onClick() }
+        return row
     }
 
     private fun buildSwitchRow(
@@ -325,6 +508,7 @@ class SettingsSheetView(
         checked: Boolean,
         primary: Int,
         isDarkSurface: Boolean,
+        indented: Boolean = false,
         onChanged: (Boolean) -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
@@ -332,7 +516,8 @@ class SettingsSheetView(
             gravity = Gravity.CENTER_VERTICAL
             background = sheetRipple(isDarkSurface)
             minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-            setPadding(context.dp(24), context.dp(8), context.dp(20), context.dp(8))
+            val startPad = context.dp(if (indented) 40 else 24)
+            setPadding(startPad, context.dp(8), context.dp(20), context.dp(8))
         }
         val tv = TextView(context).apply {
             text = label
@@ -353,10 +538,12 @@ class SettingsSheetView(
 
     private fun buildAppToggleRow(
         app: AppRepository.InstalledApp,
+        displayLabel: String,
         badge: String,
         badgeColor: Int,
         primary: Int,
         isDarkSurface: Boolean,
+        onLongClick: (() -> Unit)?,
         onClick: () -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
@@ -372,7 +559,7 @@ class SettingsSheetView(
             layoutParams = LinearLayout.LayoutParams(context.dp(34), context.dp(34))
         }
         val label = TextView(context).apply {
-            text = app.label
+            text = displayLabel
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
             setTextColor(primary)
@@ -393,6 +580,12 @@ class SettingsSheetView(
         row.addView(label)
         row.addView(action)
         row.setOnClickListener { onClick() }
+        if (onLongClick != null) {
+            row.setOnLongClickListener {
+                onLongClick()
+                true
+            }
+        }
         return row
     }
 

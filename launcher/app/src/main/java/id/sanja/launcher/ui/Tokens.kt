@@ -1,9 +1,9 @@
 /*
  * Header Doc:
  * - Purpose: Verified design geometry, color, ripple, wave, and surface tokens from Niagara 1.16.40.
- * - Used by: HomeActivity, HomeAdapter, ClockView, AlphabetWaveView, SearchOverlayView, AppPopupView, SettingsSheetView.
+ * - Used by: HomeActivity, HomeAdapter, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, WidgetResizeBarView, ClockView, AlphabetWaveView, SearchOverlayView, AppPopupView, SettingsSheetView, MediaPlayerRowView, WeatherIconDrawable, WeatherDialog.
  * - Dependencies: android.graphics.Color.
- * - Public entries: Tokens object (layout insets, header, row, recent, wave, popup, palette constants, scrim()).
+ * - Public entries: Tokens object (layout insets, header, weather, media, gestures, resize handles, row, recent, wave, popup, palette constants, scrim()).
  * - Side effects: None.
  */
 package id.sanja.launcher.ui
@@ -21,6 +21,7 @@ object Tokens {
 
     // ---------- header (at-a-glance) ----------
     const val HEADER_HEIGHT = 260
+    const val HEADER_HEIGHT_COMPACT = 200
     const val CLOCK_ROW_HEIGHT = 34
     const val HEADER_INDENT = 8
     /** default_clock_text_size; measured time box [105,593][389,718] = 125px tall */
@@ -33,8 +34,22 @@ object Tokens {
     /** gap from time bottom (718) to date top (732) */
     const val CLOCK_DATE_GAP = 5
     const val DATE_TEXT_SP = 14f
+    const val WEATHER_GAP_DP = 10
+    const val WEATHER_ICON_SIZE_DP = 16
+    const val WEATHER_ICON_TEXT_GAP_DP = 5
     /** at_a_glance_agenda_container paddingTop */
     const val AGENDA_PAD_TOP = 4
+
+    // ---------- home media player (home_tile_media) ----------
+    const val MEDIA_PADDING_DP = 6
+    const val MEDIA_TOP_GAP_DP = 2
+    const val MEDIA_BOTTOM_GAP_DP = 12
+    const val MEDIA_ARTWORK_SIZE_DP = 76
+    const val MEDIA_ARTWORK_RADIUS_DP = 14
+    const val MEDIA_CONTENT_GAP_DP = 16
+    const val MEDIA_BUTTON_SIZE_DP = 40
+    const val MEDIA_BUTTON_ICON_DP = 22
+    const val MEDIA_BUTTON_GAP_DP = 6
 
     // ---------- section header (res/4c.xml) ----------
     const val SECTION_TEXT_SP = 20f
@@ -95,8 +110,21 @@ object Tokens {
     // ---------- surface tints & gestures ----------
     const val ALL_APPS_SCRIM_ALPHA = 105
     const val SEARCH_SCRIM_ALPHA = 228
-    const val PULL_DOWN_TRIGGER_DP = 44
-    const val SWIPE_RIGHT_TRIGGER_DP = 40
+    const val PULL_CONFIRM_TRIGGER_DP = 76
+    const val PULL_CONFIRM_CANCEL_DP = 52
+    const val PULL_CONFIRM_MAX_LIST_SHIFT_DP = 20
+    const val PULL_BADGE_DIAMETER_DP = 48
+    const val PULL_BADGE_TOP_OFFSET_DP = 52
+    const val PULL_BADGE_BOTTOM_OFFSET_DP = 68
+
+    // ---------- move widget & resize handles (res/5s.xml, res/tI.xml) ----------
+    const val RESIZE_HANDLE_HEIGHT_DP = 48
+    const val RESIZE_LINE_HEIGHT_DP = 4
+    const val RESIZE_CIRCLE_SIZE_DP = 36
+    const val RESIZE_CIRCLE_GAP_DP = 12
+    const val HOME_WIDGET_PADDING_DP = 6
+    const val HOME_WIDGET_BOTTOM_GAP_DP = 10
+    const val HOME_WIDGET_CORNER_RADIUS_DP = 16
 
     // ---------- popup & settings cards (res/uU.xml, res/7i.xml) ----------
     const val POPUP_CORNER_RADIUS_DP = 20

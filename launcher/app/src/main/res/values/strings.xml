@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, search, app popup actions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView.
+- Purpose: Core UI strings for home, clock/weather, media player, gestures, move-widget customization, pull confirmation badges, search, app popup actions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_apps_hint, recently_installed, action_*, settings_*, empty_favorites_hint, popup_shortcuts_header.
+- Public entries: search_*, action_*, rename_*, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header.
 - Side effects: None.
 -->
 <resources>
@@ -22,16 +22,97 @@ Header Doc:
     <string name="action_unhide_app">Unhide app</string>
     <string name="action_app_info">App info</string>
     <string name="action_uninstall">Uninstall</string>
+    <string name="action_rename">Rename</string>
+    <string name="rename_title">Rename favorite</string>
+    <string name="rename_hint">App name</string>
+    <string name="rename_original_fmt">Original: %1$s</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_reset">Reset</string>
 
     <string name="settings_title">Launcher settings</string>
     <string name="settings_default_home">Set as default home app</string>
+    <string name="settings_move_widget">Move widget</string>
     <string name="settings_hide_fav_labels">Hide favorite app names</string>
     <string name="settings_24h_clock">Use 24-hour clock</string>
+    <string name="settings_show_weather">Show weather</string>
+    <string name="settings_weather_location">Weather location</string>
+    <string name="settings_weather_location_auto">Current location</string>
+    <string name="settings_weather_location_unset">Tap to set</string>
+    <string name="settings_weather_fahrenheit">Use Fahrenheit (°F)</string>
+    <string name="settings_show_media_player">Show media player</string>
+    <string name="settings_media_grant_access">Grant notification access for media</string>
+    <string name="settings_gestures_section">Gestures</string>
+    <string name="settings_double_tap_lock">Double-tap empty space to lock</string>
+    <string name="settings_swipe_down_status_bar">Swipe down to open status bar</string>
+    <string name="settings_swipe_up_search">Swipe up to search</string>
+    <string name="settings_enable_accessibility">Enable accessibility service for gestures</string>
+    <string name="accessibility_service_label">Launcher Gestures</string>
+    <string name="accessibility_service_desc">Allows double-tap to lock the screen and swipe down to open the notification shade. Reads no screen content.</string>
+    <string name="gesture_accessibility_required">Enable Launcher Gestures in Accessibility settings</string>
+    <string name="pull_search_desc">Pull up to search</string>
+    <string name="pull_search_armed_desc">Release to search</string>
+    <string name="pull_status_bar_desc">Pull down for status bar</string>
+    <string name="pull_status_bar_armed_desc">Release to open status bar</string>
+    <string name="widget_menu_title">Home layout</string>
+    <string name="move_widget_tab_align">Align</string>
+    <string name="move_widget_tab_clock">Clock</string>
+    <string name="move_widget_tab_spacing">Spacing</string>
+    <string name="move_widget_tab_margin">Margin</string>
+    <string name="move_widget_clock_label">Clock</string>
+    <string name="move_widget_apps_label">Apps</string>
+    <string name="move_widget_align_left">Left</string>
+    <string name="move_widget_align_center">Center</string>
+    <string name="move_widget_align_right">Right</string>
+    <string name="move_widget_done">Done</string>
+    <string name="move_widget_handle_top_desc">Drag to move widget</string>
+    <string name="move_widget_handle_bottom_desc">Drag to adjust spacing below widget</string>
+    <string name="move_widget_reset_handle_desc">Reset position</string>
     <string name="settings_manage_favorites">Favorites</string>
     <string name="settings_hidden_apps">Hidden apps</string>
     <string name="settings_no_hidden">No hidden apps</string>
     <string name="settings_reset">Reset to defaults</string>
 
+    <string name="weather_set_prompt">Set weather</string>
+    <string name="weather_loading">Updating…</string>
+    <string name="weather_feels_like_fmt">Feels like %1$s</string>
+    <string name="weather_high_low_fmt">H: %1$s  L: %2$s</string>
+    <string name="weather_updated_just_now">Updated just now</string>
+    <string name="weather_updated_min_fmt">Updated %1$dm ago</string>
+    <string name="weather_updated_hr_fmt">Updated %1$dh ago</string>
+    <string name="weather_action_location">Location</string>
+    <string name="weather_action_refresh">Refresh</string>
+    <string name="weather_action_close">Close</string>
+    <string name="weather_location_title">Weather location</string>
+    <string name="weather_city_hint">City name (e.g. Jakarta, Tokyo)</string>
+    <string name="weather_use_gps">Use current location</string>
+    <string name="weather_city_not_found">City not found. Try another name.</string>
+    <string name="weather_fetch_failed">Could not load weather. Check connection.</string>
+    <string name="weather_gps_unavailable">Current location unavailable. Enter a city instead.</string>
+
+    <string name="media_listener_label">Media Player Access</string>
+    <string name="media_prev_desc">Previous track</string>
+    <string name="media_play_desc">Play</string>
+    <string name="media_pause_desc">Pause</string>
+    <string name="media_next_desc">Next track</string>
+    <string name="media_unknown_track">Playing media</string>
+
     <string name="empty_favorites_hint">Swipe up or use the alphabet to browse apps</string>
     <string name="popup_shortcuts_header">Shortcuts</string>
+
+    <string name="action_add_widget">Add custom widget</string>
+    <string name="widget_picker_title">Add widget</string>
+    <string name="widget_picker_search_hint">Search apps or widgets</string>
+    <string name="widget_picker_loading">Loading widgets…</string>
+    <string name="widget_picker_empty">No matching widgets</string>
+    <string name="widget_picker_count_fmt">%1$d widgets</string>
+    <string name="widget_picker_count_one">1 widget</string>
+    <string name="widget_menu_item_title">Custom widget</string>
+    <string name="widget_action_resize">Resize widget</string>
+    <string name="widget_action_move_up">Move widget up</string>
+    <string name="widget_action_move_down">Move widget down</string>
+    <string name="widget_action_remove">Remove widget</string>
+    <string name="widget_resize_title">Widget height</string>
+    <string name="widget_resize_dp_fmt">%1$d dp</string>
+    <string name="widget_bind_failed">Could not add widget</string>
 </resources>

@@ -1,16 +1,17 @@
 /*
  * Header Doc:
- * - Purpose: RecyclerView adapter rendering Niagara Home (Clock + Favorites) and All Apps (Sections + Apps) with tight icon/label hitboxes.
- * - Used by: HomeActivity.
- * - Dependencies: IconLoader, WallpaperTheme, Tokens, ListRow, ClockView.
- * - Public entries: HomeAdapter (submit, refreshClock, appAtAdapterPosition, interactiveViewOf).
- * - Side effects: Binds icons/text, attaches rounded RippleDrawable + 0.95x press animations on wrapped content hitbox, dispatches row/clock callbacks.
+ * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock + Weather + Media + Custom AppWidgets + mirrored Left/Right Favorites) and All Apps.
+ * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
+ * - Dependencies: IconLoader, WallpaperTheme, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
+ * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx).
+ * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets, attaches rounded RippleDrawable + 0.95x press animations on tight hitboxes.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -21,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -30,7 +32,15 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
+import id.sanja.launcher.media.MediaState
+import id.sanja.launcher.model.CustomWidgetItem
+import id.sanja.launcher.model.HomeAlign
+import id.sanja.launcher.model.HomeLayoutConfig
 import id.sanja.launcher.model.ListRow
+import id.sanja.launcher.weather.WeatherRepository
+import id.sanja.launcher.weather.WeatherSnapshot
+import id.sanja.launcher.widget.LauncherWidgetHostView
+import id.sanja.launcher.widget.WidgetHostManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,11 +53,26 @@ private fun Context.dpFloat(value: Number): Float =
 
 class HomeAdapter(
     private val iconLoader: IconLoader,
+    private val widgetHostManager: WidgetHostManager,
     private val theme: () -> WallpaperTheme.Palette,
+    private val layoutConfig: () -> HomeLayoutConfig,
     private val use24Hour: () -> Boolean?,
     private val hideFavoriteLabels: () -> Boolean,
+    private val favoriteLabel: (AppRepository.InstalledApp) -> String,
+    private val showWeather: () -> Boolean,
+    private val weatherSnapshot: () -> WeatherSnapshot?,
+    private val weatherLoading: () -> Boolean,
+    private val useFahrenheit: () -> Boolean,
+    private val mediaState: () -> MediaState?,
     private val onClockClick: () -> Unit,
     private val onClockLongClick: () -> Unit,
+    private val onWeatherClick: () -> Unit,
+    private val onMediaOpen: () -> Unit,
+    private val onMediaPrev: () -> Unit,
+    private val onMediaPlayPause: () -> Unit,
+    private val onMediaNext: () -> Unit,
+    private val onMediaLongClick: () -> Unit,
+    private val onCustomWidgetLongClick: (CustomWidgetItem) -> Unit,
     private val onAppClick: (AppRepository.InstalledApp, View) -> Unit,
     private val onAppLongClick: (AppRepository.InstalledApp, View) -> Unit,
     private val onEmptyFavoritesClick: () -> Unit,
@@ -67,17 +92,63 @@ class HomeAdapter(
         if (idx >= 0) notifyItemChanged(idx)
     }
 
-    fun appAtAdapterPosition(position: Int): AppRepository.InstalledApp? {
-        if (position !in rows.indices) return null
-        return (rows[position] as? ListRow.AppRow)?.app
+    fun refreshMedia() {
+        val idx = rows.indexOfFirst { it is ListRow.MediaPlayer }
+        if (idx >= 0) notifyItemChanged(idx)
     }
 
-    fun interactiveViewOf(rowRoot: View): View? = (rowRoot.tag as? RowRefs)?.content
+    fun updateLiveTopPaddingPx(recyclerView: RecyclerView, heightPx: Int) {
+        val holder = recyclerView.findViewHolderForAdapterPosition(0) as? TopPaddingHolder ?: return
+        if (holder.space.layoutParams.height != heightPx) {
+            holder.space.layoutParams.height = heightPx
+            holder.space.requestLayout()
+        }
+    }
+
+    fun updateLiveWidgetGapPx(recyclerView: RecyclerView, gapPx: Int) {
+        val idx = rows.indexOfFirst { it is ListRow.ClockHeader }
+        if (idx < 0) return
+        val holder = recyclerView.findViewHolderForAdapterPosition(idx) as? ClockHolder ?: return
+        if (holder.block.paddingBottom != gapPx) {
+            holder.block.setPadding(0, 0, 0, gapPx)
+        }
+    }
+
+    fun updateLiveWidgetHeightPx(recyclerView: RecyclerView, appWidgetId: Int, heightDp: Int) {
+        val idx = rows.indexOfFirst { it is ListRow.CustomWidget && it.item.appWidgetId == appWidgetId }
+        if (idx < 0) return
+        val updatedItem = (rows[idx] as ListRow.CustomWidget).item.copy(heightDp = heightDp)
+        val mutable = rows.toMutableList()
+        mutable[idx] = ListRow.CustomWidget(updatedItem)
+        rows = mutable
+        val holder = recyclerView.findViewHolderForAdapterPosition(idx) as? CustomWidgetHolder ?: return
+        val heightPx = recyclerView.context.dp(heightDp)
+        if (holder.container.layoutParams.height != heightPx) {
+            holder.container.layoutParams.height = heightPx
+            holder.container.requestLayout()
+        }
+        val hostView = holder.container.getChildAt(0) as? LauncherWidgetHostView ?: return
+        hostView.onWidgetLongPress = { onCustomWidgetLongClick(updatedItem) }
+        val widthPx = holder.container.width
+        if (widthPx > 0) {
+            widgetHostManager.updateViewSize(hostView, widthPx, heightPx)
+        }
+    }
+
+    fun clockContentHeightPx(recyclerView: RecyclerView): Int {
+        val idx = rows.indexOfFirst { it is ListRow.ClockHeader }
+        val holder = if (idx >= 0) recyclerView.findViewHolderForAdapterPosition(idx) as? ClockHolder else null
+        return holder?.let { (it.block.height - it.block.paddingBottom).coerceAtLeast(recyclerView.context.dp(60)) }
+            ?: recyclerView.context.dp(76)
+    }
 
     override fun getItemCount(): Int = rows.size
 
     override fun getItemViewType(position: Int): Int = when (rows[position]) {
+        is ListRow.TopPadding -> TYPE_TOP_PADDING
         is ListRow.ClockHeader -> TYPE_CLOCK
+        is ListRow.MediaPlayer -> TYPE_MEDIA
+        is ListRow.CustomWidget -> TYPE_CUSTOM_WIDGET
         is ListRow.SectionHeader -> TYPE_SECTION
         is ListRow.AppRow -> TYPE_APP
         is ListRow.EmptyFavoritesHint -> TYPE_EMPTY_HINT
@@ -86,10 +157,27 @@ class HomeAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
         return when (viewType) {
+            TYPE_TOP_PADDING -> TopPaddingHolder(buildTopPadding(ctx))
             TYPE_CLOCK -> ClockHolder(buildClock(ctx))
+            TYPE_MEDIA -> MediaHolder(MediaPlayerRowView(ctx))
+            TYPE_CUSTOM_WIDGET -> buildCustomWidgetHolder(ctx)
             TYPE_SECTION -> buildSection(ctx)
             TYPE_EMPTY_HINT -> buildEmptyHint(ctx)
             else -> buildRow(ctx).let { AppHolder(it.tag as RowRefs, it) }
+        }
+    }
+
+    // ------------------------------------------------------------- top padding
+
+    private fun buildTopPadding(ctx: Context): View = View(ctx).apply {
+        layoutParams = RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ctx.dp(HomeLayoutConfig.DEFAULT_TOP_PADDING_DP),
+        )
+        // Keep isClickable=false so double-tap lock & swipes still treat this area as empty space.
+        setOnLongClickListener {
+            onClockLongClick()
+            true
         }
     }
 
@@ -101,9 +189,9 @@ class HomeAdapter(
             gravity = Gravity.BOTTOM or Gravity.START
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ctx.dp(Tokens.HEADER_HEIGHT),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             )
-            setPadding(0, 0, 0, ctx.dp(Tokens.CLOCK_BOTTOM_PAD))
+            setPadding(0, 0, 0, ctx.dp(HomeLayoutConfig.DEFAULT_WIDGET_BOTTOM_GAP_DP))
         }
         val time = ClockView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -111,10 +199,9 @@ class HomeAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
-        val date = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            includeFontPadding = false
+        val dateWeatherRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -123,24 +210,135 @@ class HomeAdapter(
                 topMargin = ctx.dp(Tokens.CLOCK_DATE_GAP)
             }
         }
+        val date = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
+            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val weatherDrawable = WeatherIconDrawable()
+        val weatherChip = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(ctx.dp(6), ctx.dp(2), ctx.dp(6), ctx.dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = ctx.dp(Tokens.WEATHER_GAP_DP - 4)
+            }
+        }
+        val weatherIcon = ImageView(ctx).apply {
+            setImageDrawable(weatherDrawable)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val size = ctx.dp(Tokens.WEATHER_ICON_SIZE_DP)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+        }
+        val weatherText = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
+            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = ctx.dp(Tokens.WEATHER_ICON_TEXT_GAP_DP)
+            }
+        }
+        weatherChip.addView(weatherIcon)
+        weatherChip.addView(weatherText)
+        attachPress(weatherChip)
+
+        dateWeatherRow.addView(date)
+        dateWeatherRow.addView(weatherChip)
+
         block.addView(time)
-        block.addView(date)
-        block.tag = ClockRefs(date, time)
+        block.addView(dateWeatherRow)
+        block.tag = ClockRefs(date, time, dateWeatherRow, weatherChip, weatherDrawable, weatherText)
         bindClock(block)
         return block
     }
 
     private fun bindClock(block: LinearLayout) {
         val refs = block.tag as? ClockRefs ?: return
+        val ctx = block.context
+        val cfg = layoutConfig()
+        val alignGravity = cfg.clockAlign.horizontalGravity()
+        block.gravity = Gravity.BOTTOM or alignGravity
+        val bottomGapPx = ctx.dp(cfg.widgetBottomGapDp)
+        if (block.paddingBottom != bottomGapPx) {
+            block.setPadding(0, 0, 0, bottomGapPx)
+        }
+        (refs.time.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.gravity != alignGravity) {
+                lp.gravity = alignGravity
+                refs.time.layoutParams = lp
+            }
+        }
+        (refs.dateWeatherRow.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val targetStart = if (cfg.clockAlign == HomeAlign.START) ctx.dp(Tokens.HEADER_INDENT) else 0
+            val targetEnd = if (cfg.clockAlign == HomeAlign.END) ctx.dp(Tokens.HEADER_INDENT) else 0
+            if (lp.gravity != alignGravity || lp.marginStart != targetStart || lp.marginEnd != targetEnd) {
+                lp.gravity = alignGravity
+                lp.marginStart = targetStart
+                lp.marginEnd = targetEnd
+                refs.dateWeatherRow.layoutParams = lp
+            }
+        }
+
         val p = theme()
         val now = Date()
-        val is24 = use24Hour() ?: DateFormat.is24HourFormat(block.context)
+        val is24 = use24Hour() ?: DateFormat.is24HourFormat(ctx)
         val pattern = if (is24) "HH:mm" else "h:mm"
+        refs.time.setTextSizeDp(cfg.clockTextDp)
         refs.time.setTime(SimpleDateFormat(pattern, Locale.getDefault()).format(now))
         refs.time.applyPalette(p)
         refs.date.text = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
         refs.date.setTextColor(p.muted)
         refs.date.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
+
+        if (showWeather()) {
+            refs.weatherChip.visibility = View.VISIBLE
+            refs.weatherChip.background = roundedWallpaperRipple(ctx, p.isDarkWallpaper)
+            val snap = weatherSnapshot()
+            if (snap != null) {
+                refs.weatherDrawable.update(
+                    weatherCode = snap.weatherCode,
+                    isDay = snap.isDay,
+                    color = p.muted,
+                    shadowColor = p.shadowColor,
+                    shadowRadius = p.shadowRadius,
+                    shadowDy = p.shadowDy,
+                )
+                refs.weatherText.text = WeatherRepository.formatTemp(snap.tempC, useFahrenheit())
+            } else {
+                refs.weatherDrawable.update(
+                    weatherCode = 2,
+                    isDay = true,
+                    color = p.muted,
+                    shadowColor = p.shadowColor,
+                    shadowRadius = p.shadowRadius,
+                    shadowDy = p.shadowDy,
+                )
+                refs.weatherText.setText(
+                    if (weatherLoading()) R.string.weather_loading else R.string.weather_set_prompt,
+                )
+            }
+            refs.weatherText.setTextColor(p.muted)
+            refs.weatherText.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
+            refs.weatherChip.setOnClickListener { onWeatherClick() }
+            refs.weatherChip.setOnLongClickListener {
+                onClockLongClick()
+                true
+            }
+        } else {
+            refs.weatherChip.visibility = View.GONE
+        }
 
         refs.time.setOnClickListener { onClockClick() }
         refs.date.setOnClickListener { onClockClick() }
@@ -152,6 +350,33 @@ class HomeAdapter(
             onClockLongClick()
             true
         }
+    }
+
+    // --------------------------------------------------------- custom widgets
+
+    private fun buildCustomWidgetHolder(ctx: Context): CustomWidgetHolder {
+        val wrapper = FrameLayout(ctx).apply {
+            setPadding(0, 0, 0, ctx.dp(Tokens.HOME_WIDGET_BOTTOM_GAP_DP))
+            layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val radiusPx = ctx.dpFloat(Tokens.HOME_WIDGET_CORNER_RADIUS_DP)
+        val container = FrameLayout(ctx).apply {
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                }
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ctx.dp(CustomWidgetItem.DEFAULT_HEIGHT_DP),
+            )
+        }
+        wrapper.addView(container)
+        return CustomWidgetHolder(wrapper, container)
     }
 
     // --------------------------------------------------------------- section
@@ -271,7 +496,64 @@ class HomeAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val p = theme()
         when (holder) {
+            is TopPaddingHolder -> {
+                val hasMedia = isHomeMode && rows.any { it is ListRow.MediaPlayer }
+                val h = holder.space.context.dp(layoutConfig().effectiveTopPaddingDp(hasMedia))
+                if (holder.space.layoutParams.height != h) {
+                    holder.space.layoutParams.height = h
+                    holder.space.requestLayout()
+                }
+            }
+
             is ClockHolder -> bindClock(holder.block)
+
+            is MediaHolder -> {
+                val media = mediaState() ?: return
+                holder.view.bind(
+                    state = media,
+                    palette = p,
+                    onOpen = onMediaOpen,
+                    onPrev = onMediaPrev,
+                    onPlayPause = onMediaPlayPause,
+                    onNext = onMediaNext,
+                    onLongClick = onMediaLongClick,
+                )
+            }
+
+            is CustomWidgetHolder -> {
+                val row = rows[position] as? ListRow.CustomWidget ?: return
+                val item = row.item
+                val ctx = holder.container.context
+                val targetHeightPx = ctx.dp(item.heightDp)
+                if (holder.container.layoutParams.height != targetHeightPx) {
+                    holder.container.layoutParams.height = targetHeightPx
+                    holder.container.requestLayout()
+                }
+                holder.boundWidgetId = item.appWidgetId
+                val hostView = widgetHostManager.getOrCreateView(item)
+                if (hostView == null) {
+                    holder.container.removeAllViews()
+                    return
+                }
+                hostView.onWidgetLongPress = { onCustomWidgetLongClick(item) }
+                if (hostView.parent !== holder.container) {
+                    (hostView.parent as? ViewGroup)?.removeView(hostView)
+                    holder.container.removeAllViews()
+                    holder.container.addView(
+                        hostView,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
+                }
+                holder.container.post {
+                    val widthPx = holder.container.width
+                    if (widthPx > 0 && holder.boundWidgetId == item.appWidgetId) {
+                        widgetHostManager.updateViewSize(hostView, widthPx, targetHeightPx)
+                    }
+                }
+            }
 
             is SectionHolder -> {
                 val section = rows[position] as? ListRow.SectionHeader ?: return
@@ -281,6 +563,8 @@ class HomeAdapter(
             }
 
             is EmptyHintHolder -> {
+                val cfg = layoutConfig()
+                holder.text.gravity = if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START
                 holder.text.setTextColor(p.muted)
                 holder.text.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
                 holder.text.setOnClickListener { onEmptyFavoritesClick() }
@@ -291,12 +575,54 @@ class HomeAdapter(
                 val app = item.app
                 val refs = holder.refs
                 val ctx = refs.content.context
+                val cfg = layoutConfig()
+                val targetRowH = ctx.dp(if (isHomeMode) cfg.rowHeightDp else Tokens.ROW_HEIGHT)
+                if (holder.itemView.layoutParams.height != targetRowH) {
+                    holder.itemView.layoutParams.height = targetRowH
+                    holder.itemView.requestLayout()
+                }
+                val targetGravity = (if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START) or
+                    Gravity.CENTER_VERTICAL
+                (refs.content.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    if (lp.gravity != targetGravity) {
+                        lp.gravity = targetGravity
+                        refs.content.layoutParams = lp
+                    }
+                }
+                val rightAligned = isHomeMode && cfg.appsAlign == HomeAlign.END
+                val firstChild = refs.content.getChildAt(0)
+                if (rightAligned && firstChild === refs.icon) {
+                    refs.content.removeAllViews()
+                    refs.content.addView(refs.label)
+                    refs.content.addView(refs.icon)
+                } else if (!rightAligned && firstChild !== refs.icon) {
+                    refs.content.removeAllViews()
+                    refs.content.addView(refs.icon)
+                    refs.content.addView(refs.label)
+                }
+                (refs.label.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    val startGap = if (rightAligned) 0 else ctx.dp(Tokens.LABEL_GAP)
+                    val endGap = if (rightAligned) ctx.dp(Tokens.LABEL_GAP) else 0
+                    if (lp.marginStart != startGap || lp.marginEnd != endGap) {
+                        lp.marginStart = startGap
+                        lp.marginEnd = endGap
+                        refs.label.layoutParams = lp
+                    }
+                }
+                refs.label.gravity = if (rightAligned) Gravity.END else Gravity.START
+
                 val hideLabel = isHomeMode && item.isFavorite && hideFavoriteLabels()
 
                 if (hideLabel) {
                     refs.label.visibility = View.GONE
                     refs.content.setPadding(
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
+                        ctx.dp(Tokens.ROW_ICON_INSET), 0,
+                    )
+                } else if (rightAligned) {
+                    refs.label.visibility = View.VISIBLE
+                    refs.content.setPadding(
+                        ctx.dp(Tokens.ROW_LABEL_END_PAD), 0,
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
                     )
                 } else {
@@ -307,7 +633,7 @@ class HomeAdapter(
                     )
                 }
 
-                refs.label.text = app.label
+                refs.label.text = if (isHomeMode && item.isFavorite) favoriteLabel(app) else app.label
                 refs.label.setTextColor(p.primary)
                 refs.label.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
                 refs.icon.setImageDrawable(iconLoader.iconFor(app))
@@ -353,11 +679,28 @@ class HomeAdapter(
         }
     }
 
-    private class RowRefs(val icon: ImageView, val label: TextView, val content: View)
+    private class RowRefs(val icon: ImageView, val label: TextView, val content: LinearLayout)
 
-    private class ClockRefs(val date: TextView, val time: ClockView)
+    private class ClockRefs(
+        val date: TextView,
+        val time: ClockView,
+        val dateWeatherRow: LinearLayout,
+        val weatherChip: LinearLayout,
+        val weatherDrawable: WeatherIconDrawable,
+        val weatherText: TextView,
+    )
+
+    private class TopPaddingHolder(val space: View) : RecyclerView.ViewHolder(space)
 
     private class ClockHolder(val block: LinearLayout) : RecyclerView.ViewHolder(block)
+
+    private class MediaHolder(val view: MediaPlayerRowView) : RecyclerView.ViewHolder(view)
+
+    private class CustomWidgetHolder(
+        val wrapper: FrameLayout,
+        val container: FrameLayout,
+        var boundWidgetId: Int = -1,
+    ) : RecyclerView.ViewHolder(wrapper)
 
     private class SectionHolder(root: FrameLayout, val text: TextView) : RecyclerView.ViewHolder(root)
 
@@ -366,9 +709,12 @@ class HomeAdapter(
     private class AppHolder(val refs: RowRefs, root: FrameLayout) : RecyclerView.ViewHolder(root)
 
     private companion object {
-        const val TYPE_CLOCK = 0
-        const val TYPE_SECTION = 1
-        const val TYPE_APP = 2
-        const val TYPE_EMPTY_HINT = 3
+        const val TYPE_TOP_PADDING = 0
+        const val TYPE_CLOCK = 1
+        const val TYPE_MEDIA = 2
+        const val TYPE_SECTION = 3
+        const val TYPE_APP = 4
+        const val TYPE_EMPTY_HINT = 5
+        const val TYPE_CUSTOM_WIDGET = 6
     }
 }

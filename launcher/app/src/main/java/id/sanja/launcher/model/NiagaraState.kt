@@ -2,8 +2,8 @@
  * Header Doc:
  * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps.
  * - Used by: HomeActivity, HomeAdapter, AlphabetWaveView.
- * - Dependencies: AppRepository.InstalledApp, sectionOf().
- * - Public entries: SurfaceMode, ListRow (ClockHeader, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
+ * - Dependencies: AppRepository.InstalledApp, CustomWidgetItem, sectionOf().
+ * - Public entries: SurfaceMode, ListRow (TopPadding, ClockHeader, MediaPlayer, CustomWidget, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
  * - Side effects: None (pure functions).
  */
 package id.sanja.launcher.model
@@ -20,8 +20,20 @@ enum class SurfaceMode {
 sealed interface ListRow {
     val key: String
 
+    data object TopPadding : ListRow {
+        override val key: String get() = "top_padding"
+    }
+
     data object ClockHeader : ListRow {
         override val key: String get() = "clock"
+    }
+
+    data object MediaPlayer : ListRow {
+        override val key: String get() = "media_player"
+    }
+
+    data class CustomWidget(val item: CustomWidgetItem) : ListRow {
+        override val key: String get() = "widget:${item.appWidgetId}"
     }
 
     data class SectionHeader(val letter: Char) : ListRow {
@@ -53,13 +65,26 @@ data class WaveEntry(
 )
 
 /**
- * Calm Niagara Home: Clock header + user's Favorites only (no A–Z section headers).
+ * Calm Niagara Home: Resizable TopPadding (res/ww.xml) + Clock header + optional inline Media Player + user's Favorites only.
  */
-fun buildHomeRows(favorites: List<AppRepository.InstalledApp>): List<ListRow> {
-    val rows = ArrayList<ListRow>(favorites.size + 2)
+fun buildHomeRows(
+    favorites: List<AppRepository.InstalledApp>,
+    showMediaPlayer: Boolean = false,
+    customWidgets: List<CustomWidgetItem> = emptyList(),
+): List<ListRow> {
+    val rows = ArrayList<ListRow>(favorites.size + customWidgets.size + 4)
+    rows.add(ListRow.TopPadding)
     rows.add(ListRow.ClockHeader)
+    if (showMediaPlayer) {
+        rows.add(ListRow.MediaPlayer)
+    }
+    for (widget in customWidgets) {
+        rows.add(ListRow.CustomWidget(widget))
+    }
     if (favorites.isEmpty()) {
-        rows.add(ListRow.EmptyFavoritesHint)
+        if (customWidgets.isEmpty()) {
+            rows.add(ListRow.EmptyFavoritesHint)
+        }
     } else {
         for (app in favorites) {
             rows.add(ListRow.AppRow(app, isFavorite = true))
