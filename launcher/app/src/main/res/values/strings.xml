@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Header Doc:
+- Purpose: Core UI strings for home, search, app popup actions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView.
+- Dependencies: None (Android string resources).
+- Public entries: search_apps_hint, recently_installed, action_*, settings_*, empty_favorites_hint, popup_shortcuts_header.
+- Side effects: None.
+-->
+<resources>
+    <string name="app_name">Launcher</string>
+    <string name="search_apps_hint">Search apps</string>
+    <string name="recently_installed">Recently installed</string>
+    <string name="search_clear_desc">Clear search</string>
+    <string name="search_menu_desc">Launcher settings</string>
+
+    <string name="action_add_favorite">Add to favorites</string>
+    <string name="action_remove_favorite">Remove from favorites</string>
+    <string name="action_move_up">Move up in favorites</string>
+    <string name="action_move_down">Move down in favorites</string>
+    <string name="action_hide_app">Hide from app list</string>
+    <string name="action_unhide_app">Unhide app</string>
+    <string name="action_app_info">App info</string>
+    <string name="action_uninstall">Uninstall</string>
+
+    <string name="settings_title">Launcher settings</string>
+    <string name="settings_default_home">Set as default home app</string>
+    <string name="settings_hide_fav_labels">Hide favorite app names</string>
+    <string name="settings_24h_clock">Use 24-hour clock</string>
+    <string name="settings_manage_favorites">Favorites</string>
+    <string name="settings_hidden_apps">Hidden apps</string>
+    <string name="settings_no_hidden">No hidden apps</string>
+    <string name="settings_reset">Reset to defaults</string>
+
+    <string name="empty_favorites_hint">Swipe up or use the alphabet to browse apps</string>
+    <string name="popup_shortcuts_header">Shortcuts</string>
+</resources>
