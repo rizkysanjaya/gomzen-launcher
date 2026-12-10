@@ -1,3 +1,11 @@
+/*
+ * Header Doc:
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/testDebugUnitTest/lintDebug tasks.
+ * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
+ * - Public entries: android{}, kotlin{}, dependencies{}, configurations.all resolutionStrategy.
+ * - Side effects: Pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
+ */
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -25,6 +33,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+
+    lint {
+        abortOnError = true
+    }
 }
 
 kotlin {
@@ -40,6 +59,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("io.insert-koin:koin-android:4.2.2")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }
 
 // androidx.core 1.18+ demands compileSdk 37 and AGP 9.1; pin the whole graph to

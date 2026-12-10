@@ -1,10 +1,10 @@
 /*
  * Header Doc:
  * - Purpose: Fetches and caches lightweight weather forecasts via Open-Meteo using serialized requests, bounded HTTPS reads, and device location or manual city search.
- * - Used by: LauncherApp (Koin), HomeActivity, HomeAdapter, WeatherDialog, LauncherPrefs.
- * - Dependencies: LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
- * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, clearCache, toDisplayTemp, formatTemp, formatTempWithUnit, conditionLabel).
- * - Side effects: Performs bounded HTTPS network calls on Dispatchers.IO, reads coarse location / Geocoder with timeouts, persists location and cached weather in LauncherPrefs.
+ * - Used by: LauncherApp (Koin), HomeActivity, HomeAdapter, WeatherDialog, LauncherPrefs, WeatherRepositoryTest.
+ * - Dependencies: LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines, kotlinx.coroutines.CoroutineDispatcher, kotlinx.coroutines.sync.Mutex.
+ * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (optional clockMs/httpFetcher/ioDispatcher test seams; weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, clearCache, toDisplayTemp, formatTemp, formatTempWithUnit, conditionLabel).
+ * - Side effects: Performs bounded HTTPS network calls on ioDispatcher (default Dispatchers.IO, or injected httpFetcher), reads coarse location / Geocoder with timeouts, persists location and cached weather in LauncherPrefs.
  */
 package id.sanja.launcher.weather
 
@@ -21,6 +21,7 @@ import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import id.sanja.launcher.data.LauncherPrefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,9 +68,12 @@ data class WeatherSnapshot(
 class WeatherRepository(
     private val context: Context,
     private val prefs: LauncherPrefs,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val httpFetcher: ((String) -> String)? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val fetchMutex = Mutex()
     private val jobLock = Any()
     private var refreshJob: Job? = null
@@ -106,7 +110,7 @@ class WeatherRepository(
                     if (!prefs.showWeather()) return@withLock
                     val cached = _weather.value
                     val savedLoc = prefs.weatherLocation()
-                    val ageMs = if (cached != null) System.currentTimeMillis() - cached.fetchedAtMs else Long.MAX_VALUE
+                    val ageMs = if (cached != null) clockMs() - cached.fetchedAtMs else Long.MAX_VALUE
                     val locationMatches = cached != null && (savedLoc == null || cached.cityName == savedLoc.cityName)
                     if (!force && locationMatches && ageMs in 0 until STALE_MS) return@withLock
 
@@ -133,7 +137,7 @@ class WeatherRepository(
         }
     }
 
-    suspend fun setManualCity(query: String): Result<WeatherSnapshot> = withContext(Dispatchers.IO) {
+    suspend fun setManualCity(query: String): Result<WeatherSnapshot> = withContext(ioDispatcher) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("City query is empty"))
@@ -174,7 +178,7 @@ class WeatherRepository(
         }
     }
 
-    suspend fun useDeviceLocation(): Result<WeatherSnapshot> = withContext(Dispatchers.IO) {
+    suspend fun useDeviceLocation(): Result<WeatherSnapshot> = withContext(ioDispatcher) {
         if (!hasLocationPermission()) {
             return@withContext Result.failure(SecurityException("Missing location permission"))
         }
@@ -249,7 +253,7 @@ class WeatherRepository(
             }
         }
 
-        val now = System.currentTimeMillis()
+        val now = clockMs()
         if (bestLast != null && now - bestLast.time in 0 until STALE_MS) {
             return bestLast
         }
@@ -346,11 +350,12 @@ class WeatherRepository(
             weatherCode = weatherCode,
             isDay = isDay,
             cityName = cityName,
-            fetchedAtMs = System.currentTimeMillis(),
+            fetchedAtMs = clockMs(),
         )
     }
 
     private fun httpGet(urlString: String): String {
+        httpFetcher?.let { return it(urlString) }
         val conn = (URL(urlString).openConnection() as HttpsURLConnection).apply {
             connectTimeout = HTTP_TIMEOUT_MS
             readTimeout = HTTP_TIMEOUT_MS
