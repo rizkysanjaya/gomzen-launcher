@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: AppWidgetHostView subclass that detects long-press gestures cleanly without breaking taps inside interactive widgets.
- * - Used by: WidgetHostManager, HomeAdapter.
- * - Dependencies: android.appwidget.AppWidgetHostView, android.view.MotionEvent, android.view.ViewConfiguration.
+ * - Purpose: AppWidgetHostView subclass that detects long-press gestures cleanly using raw screen coordinates (including on non-clickable widget padding) without firing during scrolls or breaking taps inside interactive widgets.
+ * - Used by: WidgetHostManager, HomeAdapter, SpacePageView.
+ * - Dependencies: android.appwidget.AppWidgetHostView, android.view.MotionEvent, android.view.ViewConfiguration, Tokens.
  * - Public entries: LauncherWidgetHostView (onWidgetLongPress, lastUpdatedSizeDp).
- * - Side effects: Performs haptic feedback on long-press trigger; cancels child touch on long press.
+ * - Side effects: Claims unclaimed ACTION_DOWN when long-press listener is set so parent scroll/cancel events always arrive; performs haptic feedback on long-press trigger; cancels pending long press on scroll/cancel/detach and resets state cleanly.
  */
 package id.sanja.launcher.widget
 
@@ -29,13 +29,13 @@ class LauncherWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
 
-    private var downX = 0f
-    private var downY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
     private var longPressTriggered = false
     private var longPressScheduled = false
 
     private val longPressRunnable = Runnable {
-        if (!longPressScheduled) return@Runnable
+        if (!longPressScheduled || !isAttachedToWindow) return@Runnable
         longPressTriggered = true
         longPressScheduled = false
         parent?.requestDisallowInterceptTouchEvent(true)
@@ -43,39 +43,89 @@ class LauncherWidgetHostView(context: Context) : AppWidgetHostView(context) {
         onWidgetLongPress?.invoke(appWidgetId)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled) {
+            cancelLongPressCheck()
+            longPressTriggered = false
+        }
+        return handled
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (longPressTriggered) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = ev.x
-                downY = ev.y
+                downRawX = ev.rawX
+                downRawY = ev.rawY
                 longPressTriggered = false
-                scheduleLongPress()
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (abs(ev.x - downX) > touchSlop || abs(ev.y - downY) > touchSlop) {
+                if (onWidgetLongPress != null) {
+                    scheduleLongPress()
+                } else {
                     cancelLongPressCheck()
                 }
+                return false
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_POINTER_DOWN -> {
                 cancelLongPressCheck()
+                return longPressTriggered
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (longPressTriggered) return true
+                if (abs(ev.rawX - downRawX) > touchSlop || abs(ev.rawY - downRawY) > touchSlop) {
+                    cancelLongPressCheck()
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP -> {
+                cancelLongPressCheck()
+                val consumed = longPressTriggered
+                longPressTriggered = false
+                return consumed
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancelLongPressCheck()
+                longPressTriggered = false
+                return false
             }
         }
-        return false
+        return longPressTriggered
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            cancelLongPressCheck()
-            val consumed = longPressTriggered
-            longPressTriggered = false
-            if (consumed) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (super.onTouchEvent(event)) return true
+                return onWidgetLongPress != null
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelLongPressCheck()
+                if (longPressTriggered) return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (longPressTriggered) return true
+                if (abs(event.rawX - downRawX) > touchSlop || abs(event.rawY - downRawY) > touchSlop) {
+                    cancelLongPressCheck()
+                }
+                if (onWidgetLongPress != null) return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                cancelLongPressCheck()
+                val consumed = longPressTriggered
+                longPressTriggered = false
+                if (consumed || onWidgetLongPress != null) return true
+            }
         }
         return super.onTouchEvent(event)
     }
 
+    override fun cancelLongPress() {
+        cancelLongPressCheck()
+        super.cancelLongPress()
+    }
+
     override fun onDetachedFromWindow() {
         cancelLongPressCheck()
+        longPressTriggered = false
         super.onDetachedFromWindow()
     }
 

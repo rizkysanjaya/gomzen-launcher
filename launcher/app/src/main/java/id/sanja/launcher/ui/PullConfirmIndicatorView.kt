@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Floating Chrome/Facebook-style pull-to-confirm circular badge with progress ring for Search and Status Bar gestures.
+ * - Purpose: Floating pull-to-confirm circular badge with progress ring for Status Bar pull gesture, styled using system Light/Dark UiTheme tokens.
  * - Used by: HomeActivity (driven by HomeGestureController pull callbacks).
- * - Dependencies: WallpaperTheme, Tokens, strings.xml, ValueAnimator, Canvas.
+ * - Dependencies: WallpaperTheme, UiTheme, Tokens, strings.xml, ValueAnimator, Canvas.
  * - Public entries: PullConfirmIndicatorView (PullAction, updateInsets, applyPalette, updatePull, finishPull, hideImmediately).
  * - Side effects: Animates badge scale, retraction progress, and alpha; updates contentDescription.
  */
@@ -24,16 +24,15 @@ import id.sanja.launcher.R
 class PullConfirmIndicatorView(context: Context) : View(context) {
 
     enum class PullAction {
-        SEARCH,
         STATUS_BAR,
     }
 
     private val density = resources.displayMetrics.density
     private var topInset = 0
     private var bottomInset = 0
-    private var isDarkSurface = true
+    private var ui: UiTheme.Palette = UiTheme.DARK
 
-    private var activeAction = PullAction.SEARCH
+    private var activeAction = PullAction.STATUS_BAR
     private var pullProgress = 0f
     private var isArmed = false
     private var popScale = 1f
@@ -86,7 +85,7 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
     }
 
     fun applyPalette(palette: WallpaperTheme.Palette) {
-        isDarkSurface = palette.isDarkWallpaper
+        ui = palette.ui
         if (visibility == View.VISIBLE) invalidate()
     }
 
@@ -113,7 +112,6 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
 
         contentDescription = context.getString(
             when (action) {
-                PullAction.SEARCH -> if (armed) R.string.pull_search_armed_desc else R.string.pull_search_desc
                 PullAction.STATUS_BAR -> if (armed) R.string.pull_status_bar_armed_desc else R.string.pull_status_bar_desc
             },
         )
@@ -201,11 +199,6 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
                 val targetY = topInset + Tokens.PULL_BADGE_TOP_OFFSET_DP * density
                 startY + (targetY - startY) * clamped + overshoot * 32f * density
             }
-            PullAction.SEARCH -> {
-                val startY = height - bottomInset + radius + 8f * density
-                val targetY = height - bottomInset - Tokens.PULL_BADGE_BOTTOM_OFFSET_DP * density
-                startY + (targetY - startY) * clamped - overshoot * 32f * density
-            }
         }
 
         val scale = (0.78f + 0.22f * clamped) * popScale
@@ -223,9 +216,8 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
 
         // Badge surface fill
         badgePaint.color = when {
-            isArmed -> Tokens.ACCENT_BLUE
-            isDarkSurface -> Tokens.SURFACE_DARK
-            else -> Tokens.SURFACE_LIGHT
+            isArmed -> ui.accent
+            else -> ui.surfaceElevated
         }
         badgePaint.alpha = alphaInt
         canvas.drawCircle(0f, 0f, radius, badgePaint)
@@ -234,21 +226,17 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
         if (!isArmed) {
             val ringRadius = radius - 3f * density
             arcRect.set(-ringRadius, -ringRadius, ringRadius, ringRadius)
-            ringTrackPaint.color = if (isDarkSurface) Tokens.SURFACE_DIVIDER_DARK else Tokens.SURFACE_DIVIDER_LIGHT
+            ringTrackPaint.color = ui.divider
             ringTrackPaint.alpha = ((ringTrackPaint.color ushr 24) * fadeAlpha).toInt()
             canvas.drawCircle(0f, 0f, ringRadius, ringTrackPaint)
 
-            ringProgressPaint.color = Tokens.ACCENT_BLUE
+            ringProgressPaint.color = ui.accent
             ringProgressPaint.alpha = alphaInt
             canvas.drawArc(arcRect, -90f, clamped * 360f, false, ringProgressPaint)
         }
 
         // Centered crisp icon
-        val iconColor = when {
-            isArmed -> Color.WHITE
-            isDarkSurface -> Tokens.TEXT_LIGHT
-            else -> Tokens.TEXT_DARK
-        }
+        val iconColor = if (isArmed) ui.onAccent else ui.onSurface
         val iconAlphaFactor = if (isArmed) 1f else (0.65f + 0.35f * clamped)
         iconPaint.color = iconColor
         iconPaint.alpha = (alphaInt * iconAlphaFactor).toInt()
@@ -267,10 +255,6 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
         canvas.translate(-half, -half)
 
         when (action) {
-            PullAction.SEARCH -> {
-                canvas.drawCircle(10.5f * u, 10.5f * u, 5.8f * u, iconPaint)
-                canvas.drawLine(14.8f * u, 14.8f * u, 19.6f * u, 19.6f * u, iconPaint)
-            }
             PullAction.STATUS_BAR -> {
                 // Top bar line representing status bar edge + downward pull chevron
                 canvas.drawLine(6.0f * u, 6.8f * u, 18.0f * u, 6.8f * u, iconPaint)

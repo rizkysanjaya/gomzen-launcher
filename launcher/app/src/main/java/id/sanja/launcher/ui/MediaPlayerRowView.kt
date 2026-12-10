@@ -123,7 +123,7 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
 
         titleView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.LABEL_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            typeface = LauncherFonts.ui(context)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
@@ -131,7 +131,7 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
 
         artistView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.create(Tokens.FONT_REGULAR, Typeface.NORMAL)
+            typeface = LauncherFonts.ui(context)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false

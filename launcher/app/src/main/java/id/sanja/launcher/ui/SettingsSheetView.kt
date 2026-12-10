@@ -1,34 +1,33 @@
 /*
  * Header Doc:
- * - Purpose: Minimal core Niagara settings bottom sheet (default home, move widget, custom widgets, label/clock/weather/media/gesture toggles, favorites & rename, hidden apps).
+ * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, and drag-down dismissal.
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility; dispatches preference/favorites/hidden/weather/media/gesture/layout/widget callbacks to HomeActivity.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen and resetting scroll position); dispatches preference, favorite, hidden, weather, media, gesture, widget, wallpaper, and space callbacks.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
+import id.sanja.launcher.model.HomeLayoutConfig
+import id.sanja.launcher.model.SpaceSide
 
 private fun Context.dp(value: Number): Int =
     (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
@@ -48,6 +47,9 @@ class SettingsSheetView(
         val customLabels: Map<String, String>,
         val hiddenKeys: Set<String>,
         val hideFavoriteLabels: Boolean,
+        val clockStyleSummary: String,
+        val appFontLabel: String,
+        val iconSizeDp: Int,
         val use24Hour: Boolean,
         val showWeather: Boolean,
         val weatherLocationLabel: String,
@@ -56,15 +58,19 @@ class SettingsSheetView(
         val hasMediaAccess: Boolean,
         val doubleTapToLock: Boolean,
         val swipeDownStatusBar: Boolean,
-        val swipeUpSearch: Boolean,
         val hasAccessibilityAccess: Boolean,
         val palette: WallpaperTheme.Palette,
     )
 
     interface Callbacks {
         fun onSetDefaultHome()
+        fun onChangeWallpaper()
         fun onOpenMoveWidget()
+        fun onOpenClockStyle()
+        fun onOpenAppFont()
+        fun onIconSizeChanged(sizeDp: Int)
         fun onOpenAddWidget()
+        fun onAddSpace(side: SpaceSide)
         fun onToggleHideFavoriteLabels(hide: Boolean)
         fun onClock24HourChanged(use24Hour: Boolean)
         fun onToggleShowWeather(show: Boolean)
@@ -74,7 +80,6 @@ class SettingsSheetView(
         fun onGrantMediaAccess()
         fun onToggleDoubleTapLock(enabled: Boolean)
         fun onToggleSwipeDownStatusBar(enabled: Boolean)
-        fun onToggleSwipeUpSearch(enabled: Boolean)
         fun onOpenAccessibilitySettings()
         fun onToggleFavorite(app: AppRepository.InstalledApp)
         fun onRenameFavorite(app: AppRepository.InstalledApp)
@@ -84,36 +89,71 @@ class SettingsSheetView(
     }
 
     private val sheet: LinearLayout
+    private val dragArea: LinearLayout
+    private val dragHandle: View
+    private val titleRow: LinearLayout
+    private val titleView: TextView
+    private var closeBtn: FrameLayout
     private val scrollView: ScrollView
     private val body: LinearLayout
     private var bottomInset = 0
+    private var isDismissing = false
 
     val isOpen: Boolean
-        get() = visibility == View.VISIBLE
+        get() = visibility == View.VISIBLE && !isDismissing
 
     init {
         visibility = View.GONE
         isClickable = true
         isFocusable = true
-        setBackgroundColor(Tokens.scrim(150))
         setOnClickListener { dismiss() }
 
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(16)
-            val maxH = (resources.displayMetrics.heightPixels * 0.78f).toInt()
+            val maxH = (resources.displayMetrics.heightPixels * 0.82f).toInt()
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                maxH,
                 Gravity.BOTTOM,
-            ).apply {
-                height = maxH
-            }
+            )
         }
 
+        dragArea = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        dragHandle = NiagaraChrome.buildDragHandle(context, UiTheme.DARK)
+        dragArea.addView(dragHandle)
+
+        titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(24), context.dp(6), context.dp(18), context.dp(10))
+        }
+        titleView = TextView(context).apply {
+            setText(R.string.settings_title)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            typeface = LauncherFonts.ui(context)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, UiTheme.DARK, 34, 16) {
+            dismiss()
+        }
+        titleRow.addView(titleView)
+        titleRow.addView(closeBtn)
+        dragArea.addView(titleRow)
+        sheet.addView(dragArea)
+
+        NiagaraMotion.attachSheetDragDismiss(this, sheet, dragArea) { dismiss() }
+
         scrollView = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = true
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -123,6 +163,7 @@ class SettingsSheetView(
 
         body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -136,277 +177,230 @@ class SettingsSheetView(
 
     fun updateInsets(bottom: Int) {
         bottomInset = bottom
-        sheet.setPadding(0, context.dp(10), 0, bottomInset + context.dp(16))
+        body.setPadding(context.dp(16), context.dp(4), context.dp(16), bottomInset + context.dp(20))
     }
 
     fun open(state: SettingsState) {
+        val wasDismissing = isDismissing
+        val wasVisible = visibility == View.VISIBLE
+        isDismissing = false
         refresh(state)
-        if (isOpen) return
-        animate().cancel()
-        sheet.animate().cancel()
-        alpha = 0f
-        sheet.translationY = context.dpFloat(64)
+        if (wasVisible && !wasDismissing) return
+        scrollView.scrollTo(0, 0)
         visibility = View.VISIBLE
-
-        animate()
-            .alpha(1f)
-            .setDuration(160L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        sheet.animate()
-            .translationY(0f)
-            .setDuration(180L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        NiagaraMotion.animateSheetEnter(this, sheet)
     }
 
     fun refresh(state: SettingsState) {
-        val isDarkSurface = state.palette.isDarkWallpaper
-        val bgColor = if (isDarkSurface) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
-        val primary = if (isDarkSurface) Tokens.TEXT_LIGHT else Tokens.TEXT_DARK
-        val muted = if (isDarkSurface) Tokens.TEXT_LIGHT_MUTED else Tokens.TEXT_DARK_MUTED
-        val dividerColor = if (isDarkSurface) Tokens.SURFACE_DIVIDER_DARK else Tokens.SURFACE_DIVIDER_LIGHT
+        val ui = state.palette.ui
+        setBackgroundColor(ui.scrim)
+        sheet.background = NiagaraChrome.sheetDrawable(ui, context)
+        (dragHandle.background as? GradientDrawable)?.setColor(
+            Color.argb(110, Color.red(ui.onSurfaceMuted), Color.green(ui.onSurfaceMuted), Color.blue(ui.onSurfaceMuted)),
+        )
+        titleView.setTextColor(ui.onSurface)
 
-        val r = context.dpFloat(28)
-        sheet.background = GradientDrawable().apply {
-            setColor(bgColor)
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        titleRow.removeView(closeBtn)
+        closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
+            dismiss()
         }
+        titleRow.addView(closeBtn)
 
         body.removeAllViews()
 
-        // Drag handle pill
-        val handle = View(context).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = context.dpFloat(4)
-                setColor(dividerColor)
-            }
-            layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = context.dp(4)
-                bottomMargin = context.dp(10)
-            }
-        }
-        body.addView(handle)
-
-        // Title bar
-        val titleRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(24), context.dp(4), context.dp(12), context.dp(10))
-        }
-        val title = TextView(context).apply {
-            setText(R.string.settings_title)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = TextView(context).apply {
-            text = "\u2715"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(muted)
-            gravity = Gravity.CENTER
-            background = sheetRipple(isDarkSurface)
-            layoutParams = LinearLayout.LayoutParams(context.dp(44), context.dp(44))
-            setOnClickListener { dismiss() }
-        }
-        titleRow.addView(title)
-        titleRow.addView(closeBtn)
-        body.addView(titleRow)
-
-        // Core controls
-        body.addView(
-            buildSimpleRow(
-                label = context.getString(R.string.settings_default_home),
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { callbacks.onSetDefaultHome() },
+        // Home & Layout section card
+        val homeCard = NiagaraChrome.buildSectionCard(context, ui, null)
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.HOME, context.getString(R.string.settings_default_home), ui, accented = true) {
+                callbacks.onSetDefaultHome()
+            },
         )
-
-        body.addView(
-            buildSimpleRow(
-                label = context.getString(R.string.settings_move_widget),
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { callbacks.onOpenMoveWidget() },
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.MOVE, context.getString(R.string.settings_move_widget), ui) {
+                callbacks.onOpenMoveWidget()
+            },
         )
-
-        body.addView(
-            buildSimpleRow(
-                label = context.getString(R.string.action_add_widget),
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { callbacks.onOpenAddWidget() },
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.WIDGET, context.getString(R.string.action_add_widget), ui) {
+                callbacks.onOpenAddWidget()
+            },
         )
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.WALLPAPER, context.getString(R.string.action_change_wallpaper), ui) {
+                callbacks.onChangeWallpaper()
+            },
+        )
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.SPACE_LEFT, context.getString(R.string.action_add_space_left), ui) {
+                callbacks.onAddSpace(SpaceSide.LEFT)
+            },
+        )
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.SPACE_RIGHT, context.getString(R.string.action_add_space_right), ui) {
+                callbacks.onAddSpace(SpaceSide.RIGHT)
+            },
+        )
+        body.addView(homeCard, sectionCardLp())
 
-        body.addView(
+        // Features & Display section card
+        val featuresCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.widget_menu_title))
+        featuresCard.addView(
+            buildValueRow(
+                icon = NiagaraIcons.Kind.CLOCK,
+                label = context.getString(R.string.settings_clock_style),
+                value = state.clockStyleSummary,
+                ui = ui,
+            ) { callbacks.onOpenClockStyle() },
+        )
+        featuresCard.addView(
+            buildValueRow(
+                icon = NiagaraIcons.Kind.FONT,
+                label = context.getString(R.string.settings_app_font),
+                value = state.appFontLabel,
+                ui = ui,
+            ) { callbacks.onOpenAppFont() },
+        )
+        featuresCard.addView(
+            buildIconSizeRow(
+                currentSizeDp = state.iconSizeDp,
+                ui = ui,
+            ),
+        )
+        featuresCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.LABEL,
                 label = context.getString(R.string.settings_hide_fav_labels),
                 checked = state.hideFavoriteLabels,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleHideFavoriteLabels(isChecked) },
+                ui = ui,
+            ) { callbacks.onToggleHideFavoriteLabels(it) },
         )
-
-        body.addView(
+        featuresCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.CLOCK,
                 label = context.getString(R.string.settings_24h_clock),
                 checked = state.use24Hour,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onClock24HourChanged(isChecked) },
+                ui = ui,
+            ) { callbacks.onClock24HourChanged(it) },
         )
-
-        body.addView(
+        featuresCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.WEATHER,
                 label = context.getString(R.string.settings_show_weather),
                 checked = state.showWeather,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleShowWeather(isChecked) },
+                ui = ui,
+            ) { callbacks.onToggleShowWeather(it) },
         )
-
         if (state.showWeather) {
-            body.addView(
+            featuresCard.addView(
                 buildValueRow(
+                    icon = NiagaraIcons.Kind.LOCATION,
                     label = context.getString(R.string.settings_weather_location),
                     value = state.weatherLocationLabel,
-                    primary = primary,
-                    muted = muted,
-                    isDarkSurface = isDarkSurface,
-                    indented = true,
+                    ui = ui,
                 ) { callbacks.onConfigureWeatherLocation() },
             )
-            body.addView(
+            featuresCard.addView(
                 buildSwitchRow(
+                    icon = NiagaraIcons.Kind.WEATHER,
                     label = context.getString(R.string.settings_weather_fahrenheit),
                     checked = state.useFahrenheit,
-                    primary = primary,
-                    isDarkSurface = isDarkSurface,
-                    indented = true,
-                ) { isChecked -> callbacks.onToggleFahrenheit(isChecked) },
+                    ui = ui,
+                ) { callbacks.onToggleFahrenheit(it) },
             )
         }
-
-        body.addView(
+        featuresCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.MEDIA,
                 label = context.getString(R.string.settings_show_media_player),
                 checked = state.showMediaPlayer,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleShowMediaPlayer(isChecked) },
+                ui = ui,
+            ) { callbacks.onToggleShowMediaPlayer(it) },
         )
-
         if (state.showMediaPlayer && !state.hasMediaAccess) {
-            body.addView(
-                buildSimpleRow(
-                    label = context.getString(R.string.settings_media_grant_access),
-                    primary = Tokens.ACCENT_BLUE,
-                    isDarkSurface = isDarkSurface,
-                    indented = true,
+            featuresCard.addView(
+                NiagaraChrome.buildActionRow(
+                    context,
+                    NiagaraIcons.Kind.MEDIA,
+                    context.getString(R.string.settings_media_grant_access),
+                    ui,
+                    accented = true,
                 ) { callbacks.onGrantMediaAccess() },
             )
         }
+        body.addView(featuresCard, sectionCardLp())
 
-        body.addView(divider(dividerColor))
-
-        // Home screen gestures section
-        body.addView(sectionTitle(context.getString(R.string.settings_gestures_section), muted))
-
-        body.addView(
+        // Gestures section card
+        val gesturesCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_gestures_section))
+        gesturesCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.LOCK,
                 label = context.getString(R.string.settings_double_tap_lock),
                 checked = state.doubleTapToLock,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleDoubleTapLock(isChecked) },
+                ui = ui,
+            ) { callbacks.onToggleDoubleTapLock(it) },
         )
-
-        body.addView(
+        gesturesCard.addView(
             buildSwitchRow(
+                icon = NiagaraIcons.Kind.SWIPE_DOWN,
                 label = context.getString(R.string.settings_swipe_down_status_bar),
                 checked = state.swipeDownStatusBar,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleSwipeDownStatusBar(isChecked) },
+                ui = ui,
+            ) { callbacks.onToggleSwipeDownStatusBar(it) },
         )
-
-        body.addView(
-            buildSwitchRow(
-                label = context.getString(R.string.settings_swipe_up_search),
-                checked = state.swipeUpSearch,
-                primary = primary,
-                isDarkSurface = isDarkSurface,
-            ) { isChecked -> callbacks.onToggleSwipeUpSearch(isChecked) },
-        )
-
         if ((state.doubleTapToLock || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
-            body.addView(
-                buildSimpleRow(
-                    label = context.getString(R.string.settings_enable_accessibility),
-                    primary = Tokens.ACCENT_BLUE,
-                    isDarkSurface = isDarkSurface,
-                    indented = true,
+            gesturesCard.addView(
+                NiagaraChrome.buildActionRow(
+                    context,
+                    NiagaraIcons.Kind.SETTINGS,
+                    context.getString(R.string.settings_enable_accessibility),
+                    ui,
+                    accented = true,
                 ) { callbacks.onOpenAccessibilitySettings() },
             )
         }
+        body.addView(gesturesCard, sectionCardLp())
 
-        body.addView(divider(dividerColor))
-
-        body.addView(
-            buildSimpleRow(
-                label = context.getString(R.string.settings_reset),
-                primary = Tokens.ACCENT_BLUE,
-                isDarkSurface = isDarkSurface,
-            ) { callbacks.onResetDefaults() },
-        )
-
-        body.addView(divider(dividerColor))
-
-        // Hidden apps section
-        body.addView(sectionTitle(context.getString(R.string.settings_hidden_apps), muted))
+        // Hidden apps section card
+        val hiddenCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_hidden_apps))
         val hiddenApps = state.apps.filter { it.key in state.hiddenKeys }
         if (hiddenApps.isEmpty()) {
-            val none = TextView(context).apply {
+            hiddenCard.addView(TextView(context).apply {
                 setText(R.string.settings_no_hidden)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(muted)
-                setPadding(context.dp(24), context.dp(6), context.dp(24), context.dp(12))
-            }
-            body.addView(none)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTextColor(ui.onSurfaceMuted)
+                setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(8))
+            })
         } else {
             for (app in hiddenApps) {
-                body.addView(
+                hiddenCard.addView(
                     buildAppToggleRow(
                         app = app,
                         displayLabel = app.label,
-                        badge = context.getString(R.string.action_unhide_app),
-                        badgeColor = Tokens.ACCENT_BLUE,
-                        primary = primary,
-                        isDarkSurface = isDarkSurface,
+                        trailingText = context.getString(R.string.action_unhide_app),
+                        trailingIcon = null,
+                        active = true,
+                        ui = ui,
                         onLongClick = null,
                     ) { callbacks.onToggleHidden(app) },
                 )
             }
         }
+        body.addView(hiddenCard, sectionCardLp())
 
-        body.addView(divider(dividerColor))
-
-        // Favorites curation section (long-press starred favorite to rename)
-        body.addView(sectionTitle(context.getString(R.string.settings_manage_favorites), muted))
+        // Favorites curation section card
+        val favCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_manage_favorites))
         val visibleApps = state.apps.filter { it.key !in state.hiddenKeys }
         for (app in visibleApps) {
             val isFav = app.key in state.favoriteKeys
             val display = if (isFav) state.customLabels[app.key] ?: app.label else app.label
-            body.addView(
+            favCard.addView(
                 buildAppToggleRow(
                     app = app,
                     displayLabel = display,
-                    badge = if (isFav) "\u2605" else "\u2606",
-                    badgeColor = if (isFav) Tokens.ACCENT_BLUE else muted,
-                    primary = primary,
-                    isDarkSurface = isDarkSurface,
+                    trailingText = null,
+                    trailingIcon = if (isFav) NiagaraIcons.Kind.STAR_FILLED else NiagaraIcons.Kind.STAR_OUTLINE,
+                    active = isFav,
+                    ui = ui,
                     onLongClick = if (isFav) {
                         { callbacks.onRenameFavorite(app) }
                     } else {
@@ -415,170 +409,277 @@ class SettingsSheetView(
                 ) { callbacks.onToggleFavorite(app) },
             )
         }
+        body.addView(favCard, sectionCardLp())
+
+        // Reset defaults card
+        val resetCard = NiagaraChrome.buildSectionCard(context, ui, null)
+        resetCard.addView(
+            NiagaraChrome.buildActionRow(
+                context,
+                NiagaraIcons.Kind.RESET,
+                context.getString(R.string.settings_reset),
+                ui,
+                danger = true,
+            ) { callbacks.onResetDefaults() },
+        )
+        body.addView(resetCard, sectionCardLp())
     }
 
     fun dismiss() {
-        if (!isOpen) return
-        animate().cancel()
-        sheet.animate().cancel()
-        visibility = View.GONE
-        callbacks.onDismissed()
-    }
-
-    private fun sectionTitle(text: String, color: Int): TextView = TextView(context).apply {
-        this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-        setTextColor(color)
-        setPadding(context.dp(24), context.dp(10), context.dp(24), context.dp(6))
-    }
-
-    private fun divider(color: Int): View = View(context).apply {
-        setBackgroundColor(color)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)).apply {
-            topMargin = context.dp(6)
-            bottomMargin = context.dp(6)
+        if (visibility != View.VISIBLE || isDismissing) return
+        isDismissing = true
+        NiagaraMotion.animateSheetExit(this, sheet) {
+            isDismissing = false
+            visibility = View.GONE
+            callbacks.onDismissed()
         }
     }
 
-    private fun buildSimpleRow(
-        label: String,
-        primary: Int,
-        isDarkSurface: Boolean,
-        indented: Boolean = false,
-        onClick: () -> Unit,
-    ): TextView = TextView(context).apply {
-        text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-        setTextColor(primary)
-        gravity = Gravity.CENTER_VERTICAL
-        background = sheetRipple(isDarkSurface)
-        minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-        val startPad = context.dp(if (indented) 40 else 24)
-        setPadding(startPad, context.dp(10), context.dp(24), context.dp(10))
-        setOnClickListener { onClick() }
+    private fun sectionCardLp() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply {
+        bottomMargin = context.dp(12)
     }
 
     private fun buildValueRow(
+        icon: NiagaraIcons.Kind,
         label: String,
         value: String,
-        primary: Int,
-        muted: Int,
-        isDarkSurface: Boolean,
-        indented: Boolean = false,
+        ui: UiTheme.Palette,
         onClick: () -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = sheetRipple(isDarkSurface)
+            isClickable = true
+            isFocusable = true
+            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
             minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-            val startPad = context.dp(if (indented) 40 else 24)
-            setPadding(startPad, context.dp(10), context.dp(24), context.dp(10))
+            setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(8))
         }
-        val labelTv = TextView(context).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val valueTv = TextView(context).apply {
-            text = value
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(muted)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                marginStart = context.dp(12)
-            }
-        }
-        row.addView(labelTv)
-        row.addView(valueTv)
+        row.addView(iconBadge(icon, ui))
+        row.addView(
+            TextView(context).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.onSurface)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        row.addView(
+            TextView(context).apply {
+                text = value
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.accent)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginStart = context.dp(10)
+                }
+            },
+        )
         row.setOnClickListener { onClick() }
+        NiagaraMotion.attachPressScale(row, 0.98f)
         return row
     }
 
+    private fun buildIconSizeRow(
+        currentSizeDp: Int,
+        ui: UiTheme.Palette,
+    ): LinearLayout {
+        val clamped = currentSizeDp.coerceIn(HomeLayoutConfig.MIN_ICON_SIZE_DP, HomeLayoutConfig.MAX_ICON_SIZE_DP)
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(8))
+        }
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(iconBadge(NiagaraIcons.Kind.APPS, ui))
+        header.addView(
+            TextView(context).apply {
+                setText(R.string.settings_app_icon_size)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.onSurface)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        val valueTv = TextView(context).apply {
+            text = "${clamped}dp"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = LauncherFonts.ui(context)
+            setTextColor(ui.accent)
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(context.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = context.dp(6)
+            }
+        }
+        lateinit var slider: NiagaraSliderView
+        lateinit var resetBtn: FrameLayout
+        resetBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.RESET, ui, 28, 14) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val def = HomeLayoutConfig.DEFAULT_ICON_SIZE_DP
+            slider.setValue(def)
+            valueTv.text = "${def}dp"
+            resetBtn.visibility = View.GONE
+            callbacks.onIconSizeChanged(def)
+        }.apply {
+            contentDescription = context.getString(R.string.action_reset)
+            visibility = if (clamped != HomeLayoutConfig.DEFAULT_ICON_SIZE_DP) View.VISIBLE else View.GONE
+        }
+        header.addView(resetBtn)
+        header.addView(valueTv)
+        container.addView(header)
+
+        slider = NiagaraSliderView(context).apply {
+            applyTheme(ui)
+            setRange(HomeLayoutConfig.MIN_ICON_SIZE_DP, HomeLayoutConfig.MAX_ICON_SIZE_DP, clamped)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = context.dp(42)
+                topMargin = context.dp(2)
+            }
+            onValueChanged = { v ->
+                valueTv.text = "${v}dp"
+                resetBtn.visibility = if (v != HomeLayoutConfig.DEFAULT_ICON_SIZE_DP) View.VISIBLE else View.GONE
+                callbacks.onIconSizeChanged(v)
+            }
+        }
+        container.addView(slider)
+        return container
+    }
+
     private fun buildSwitchRow(
+        icon: NiagaraIcons.Kind,
         label: String,
         checked: Boolean,
-        primary: Int,
-        isDarkSurface: Boolean,
-        indented: Boolean = false,
+        ui: UiTheme.Palette,
         onChanged: (Boolean) -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = sheetRipple(isDarkSurface)
+            isClickable = true
+            isFocusable = true
+            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
             minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-            val startPad = context.dp(if (indented) 40 else 24)
-            setPadding(startPad, context.dp(8), context.dp(20), context.dp(8))
+            setPadding(context.dp(14), context.dp(8), context.dp(12), context.dp(8))
         }
-        val tv = TextView(context).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        row.addView(iconBadge(icon, ui))
+        row.addView(
+            TextView(context).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.onSurface)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = context.dp(10)
+                }
+            },
+        )
+        val toggle = NiagaraSwitchView(context).apply {
+            applyTheme(ui)
+            setChecked(checked, animate = false)
+            onCheckedChange = onChanged
         }
-        val toggle = Switch(context).apply {
-            isChecked = checked
-            setOnCheckedChangeListener { _, isChecked -> onChanged(isChecked) }
+        row.setOnClickListener {
+            toggle.setChecked(!toggle.isChecked, animate = true)
+            onChanged(toggle.isChecked)
         }
-        row.setOnClickListener { toggle.toggle() }
-        row.addView(tv)
         row.addView(toggle)
         return row
+    }
+
+    private fun iconBadge(kind: NiagaraIcons.Kind, ui: UiTheme.Palette): FrameLayout = FrameLayout(context).apply {
+        background = GradientDrawable().apply {
+            setColor(ui.surfaceChip)
+            cornerRadius = context.dpFloat(11)
+        }
+        layoutParams = LinearLayout.LayoutParams(context.dp(34), context.dp(34)).apply {
+            marginEnd = context.dp(12)
+        }
+        addView(
+            ImageView(context).apply {
+                setImageDrawable(NiagaraIcons.create(kind, ui.onSurface))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            },
+            FrameLayout.LayoutParams(context.dp(18), context.dp(18), Gravity.CENTER),
+        )
     }
 
     private fun buildAppToggleRow(
         app: AppRepository.InstalledApp,
         displayLabel: String,
-        badge: String,
-        badgeColor: Int,
-        primary: Int,
-        isDarkSurface: Boolean,
+        trailingText: String?,
+        trailingIcon: NiagaraIcons.Kind?,
+        active: Boolean,
+        ui: UiTheme.Palette,
         onLongClick: (() -> Unit)?,
         onClick: () -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = sheetRipple(isDarkSurface)
-            minimumHeight = context.dp(52)
-            setPadding(context.dp(24), context.dp(6), context.dp(24), context.dp(6))
+            isClickable = true
+            isFocusable = true
+            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
+            minimumHeight = context.dp(50)
+            setPadding(context.dp(12), context.dp(6), context.dp(14), context.dp(6))
         }
-        val icon = ImageView(context).apply {
-            setImageDrawable(iconLoader.iconFor(app))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(context.dp(34), context.dp(34))
+        row.addView(
+            ImageView(context).apply {
+                setImageDrawable(iconLoader.iconFor(app))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32))
+            },
+        )
+        row.addView(
+            TextView(context).apply {
+                text = displayLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.onSurface)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = context.dp(14)
+                    marginEnd = context.dp(10)
+                }
+            },
+        )
+        if (trailingIcon != null) {
+            row.addView(
+                ImageView(context).apply {
+                    setImageDrawable(
+                        NiagaraIcons.create(
+                            trailingIcon,
+                            if (active) ui.accent else ui.onSurfaceMuted,
+                        ),
+                    )
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
+                },
+            )
+        } else if (trailingText != null) {
+            row.addView(
+                TextView(context).apply {
+                    text = trailingText
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    typeface = LauncherFonts.ui(context)
+                    setTextColor(ui.accent)
+                },
+            )
         }
-        val label = TextView(context).apply {
-            text = displayLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = context.dp(16)
-                marginEnd = context.dp(12)
-            }
-        }
-        val action = TextView(context).apply {
-            text = badge
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (badge.length == 1) 20f else 14f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(badgeColor)
-        }
-        row.addView(icon)
-        row.addView(label)
-        row.addView(action)
         row.setOnClickListener { onClick() }
         if (onLongClick != null) {
             row.setOnLongClickListener {
@@ -586,16 +687,7 @@ class SettingsSheetView(
                 true
             }
         }
+        NiagaraMotion.attachPressScale(row, 0.985f)
         return row
-    }
-
-    private fun sheetRipple(isDarkSurface: Boolean): RippleDrawable {
-        val color = if (isDarkSurface) 0x26FFFFFF else 0x1A000000
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.dpFloat(12)
-            setColor(Color.BLACK)
-        }
-        return RippleDrawable(ColorStateList.valueOf(color), null, mask)
     }
 }

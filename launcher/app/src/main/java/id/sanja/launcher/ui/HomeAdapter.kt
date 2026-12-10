@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock + Weather + Media + Custom AppWidgets + mirrored Left/Right Favorites) and All Apps.
+ * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing) and All Apps.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
- * - Dependencies: IconLoader, WallpaperTheme, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
+ * - Dependencies: IconLoader, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
  * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx).
- * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets, attaches rounded RippleDrawable + 0.95x press animations on tight hitboxes.
+ * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets, attaches rounded RippleDrawable + 0.95x press animations on clock/date/weather/app hitboxes.
  */
 package id.sanja.launcher.ui
 
@@ -56,6 +56,8 @@ class HomeAdapter(
     private val widgetHostManager: WidgetHostManager,
     private val theme: () -> WallpaperTheme.Palette,
     private val layoutConfig: () -> HomeLayoutConfig,
+    private val clockTypeface: () -> Typeface,
+    private val appTypeface: () -> Typeface,
     private val use24Hour: () -> Boolean?,
     private val hideFavoriteLabels: () -> Boolean,
     private val favoriteLabel: (AppRepository.InstalledApp) -> String,
@@ -65,6 +67,7 @@ class HomeAdapter(
     private val useFahrenheit: () -> Boolean,
     private val mediaState: () -> MediaState?,
     private val onClockClick: () -> Unit,
+    private val onDateClick: () -> Unit,
     private val onClockLongClick: () -> Unit,
     private val onWeatherClick: () -> Unit,
     private val onMediaOpen: () -> Unit,
@@ -75,7 +78,6 @@ class HomeAdapter(
     private val onCustomWidgetLongClick: (CustomWidgetItem) -> Unit,
     private val onAppClick: (AppRepository.InstalledApp, View) -> Unit,
     private val onAppLongClick: (AppRepository.InstalledApp, View) -> Unit,
-    private val onEmptyFavoritesClick: () -> Unit,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var rows: List<ListRow> = emptyList()
@@ -206,19 +208,23 @@ class HomeAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                marginStart = ctx.dp(Tokens.HEADER_INDENT)
+                marginStart = ctx.dp(Tokens.HEADER_INDENT - 4)
                 topMargin = ctx.dp(Tokens.CLOCK_DATE_GAP)
             }
         }
         val date = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            includeFontPadding = false
+            typeface = LauncherFonts.ui(ctx)
+            includeFontPadding = true
+            isClickable = true
+            isFocusable = true
+            setPadding(ctx.dp(4), ctx.dp(2), ctx.dp(4), ctx.dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
+        attachPress(date)
         val weatherDrawable = WeatherIconDrawable()
         val weatherChip = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -241,8 +247,8 @@ class HomeAdapter(
         }
         val weatherText = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            includeFontPadding = false
+            typeface = LauncherFonts.ui(ctx)
+            includeFontPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -295,10 +301,14 @@ class HomeAdapter(
         val now = Date()
         val is24 = use24Hour() ?: DateFormat.is24HourFormat(ctx)
         val pattern = if (is24) "HH:mm" else "h:mm"
+        val clockTf = clockTypeface()
         refs.time.setTextSizeDp(cfg.clockTextDp)
+        refs.time.setClockTypeface(clockTf)
+        refs.time.setClockStyle(cfg.clockStyle, cfg.clockAlign)
         refs.time.setTime(SimpleDateFormat(pattern, Locale.getDefault()).format(now))
         refs.time.applyPalette(p)
         refs.date.text = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+        refs.date.typeface = clockTf
         refs.date.setTextColor(p.muted)
         refs.date.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
 
@@ -329,6 +339,7 @@ class HomeAdapter(
                     if (weatherLoading()) R.string.weather_loading else R.string.weather_set_prompt,
                 )
             }
+            refs.weatherText.typeface = clockTf
             refs.weatherText.setTextColor(p.muted)
             refs.weatherText.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
             refs.weatherChip.setOnClickListener { onWeatherClick() }
@@ -340,8 +351,13 @@ class HomeAdapter(
             refs.weatherChip.visibility = View.GONE
         }
 
+        refs.date.background = roundedWallpaperRipple(ctx, p.isDarkWallpaper)
         refs.time.setOnClickListener { onClockClick() }
-        refs.date.setOnClickListener { onClockClick() }
+        refs.date.setOnClickListener { onDateClick() }
+        refs.date.setOnLongClickListener {
+            onClockLongClick()
+            true
+        }
         block.setOnLongClickListener {
             onClockLongClick()
             true
@@ -384,7 +400,7 @@ class HomeAdapter(
     private fun buildSection(ctx: Context): SectionHolder {
         val label = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.SECTION_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            typeface = LauncherFonts.ui(ctx)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
@@ -416,7 +432,7 @@ class HomeAdapter(
         val label = TextView(ctx).apply {
             setText(R.string.empty_favorites_hint)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_REGULAR, Typeface.NORMAL)
+            typeface = LauncherFonts.ui(ctx)
             includeFontPadding = false
             setPadding(
                 ctx.dp(Tokens.HEADER_INDENT),
@@ -472,10 +488,10 @@ class HomeAdapter(
             )).coerceAtLeast(ctx.dp(80))
         val label = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.LABEL_TEXT_SP)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+            typeface = LauncherFonts.ui(ctx)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            includeFontPadding = false
+            includeFontPadding = true
             maxWidth = maxLabelWidth
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -558,6 +574,7 @@ class HomeAdapter(
             is SectionHolder -> {
                 val section = rows[position] as? ListRow.SectionHeader ?: return
                 holder.text.text = section.letter.toString()
+                holder.text.typeface = appTypeface()
                 holder.text.setTextColor(p.primary)
                 holder.text.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
             }
@@ -567,7 +584,8 @@ class HomeAdapter(
                 holder.text.gravity = if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START
                 holder.text.setTextColor(p.muted)
                 holder.text.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
-                holder.text.setOnClickListener { onEmptyFavoritesClick() }
+                holder.text.isClickable = false
+                holder.text.setOnClickListener(null)
             }
 
             is AppHolder -> {
@@ -576,10 +594,39 @@ class HomeAdapter(
                 val refs = holder.refs
                 val ctx = refs.content.context
                 val cfg = layoutConfig()
-                val targetRowH = ctx.dp(if (isHomeMode) cfg.rowHeightDp else Tokens.ROW_HEIGHT)
+                val iconPx = ctx.dp(cfg.iconSizeDp)
+                (refs.icon.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    if (lp.width != iconPx || lp.height != iconPx) {
+                        lp.width = iconPx
+                        lp.height = iconPx
+                        refs.icon.layoutParams = lp
+                    }
+                }
+                val baseRowH = ctx.dp(if (isHomeMode) cfg.rowHeightDp else Tokens.ROW_HEIGHT)
+                val targetRowH = maxOf(baseRowH, iconPx + ctx.dp(8))
                 if (holder.itemView.layoutParams.height != targetRowH) {
                     holder.itemView.layoutParams.height = targetRowH
                     holder.itemView.requestLayout()
+                }
+                val sideInsetsDp = if (isHomeMode) {
+                    val rightDp = maxOf(
+                        cfg.horizontalMarginDp,
+                        if (cfg.appsAlign == HomeAlign.END) 48 else cfg.horizontalMarginDp,
+                    )
+                    cfg.horizontalMarginDp + rightDp
+                } else {
+                    Tokens.LIST_INSET_START + Tokens.LIST_INSET_END
+                }
+                val dynamicMaxLabelW = (ctx.resources.displayMetrics.widthPixels -
+                    ctx.dp(
+                        sideInsetsDp +
+                            Tokens.ROW_ICON_INSET +
+                            cfg.iconSizeDp +
+                            Tokens.LABEL_GAP +
+                            Tokens.ROW_LABEL_END_PAD,
+                    )).coerceAtLeast(ctx.dp(72))
+                if (refs.label.maxWidth != dynamicMaxLabelW) {
+                    refs.label.maxWidth = dynamicMaxLabelW
                 }
                 val targetGravity = (if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START) or
                     Gravity.CENTER_VERTICAL
@@ -634,6 +681,7 @@ class HomeAdapter(
                 }
 
                 refs.label.text = if (isHomeMode && item.isFavorite) favoriteLabel(app) else app.label
+                refs.label.typeface = appTypeface()
                 refs.label.setTextColor(p.primary)
                 refs.label.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
                 refs.icon.setImageDrawable(iconLoader.iconFor(app))

@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Home (resizable TopPadding + Clock + Weather + Media Player + Custom AppWidgets + Favorites), Move Widget & free layout editor, All Apps, scroll-triggered AlphabetWave, pull gestures, Search, AppPopup, WidgetPicker, Weather/Rename dialogs, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave, pull-down Status Bar & double-tap lock gestures, Search, AppPopup, AppPicker, WidgetPicker, tracked Weather/Rename/SpaceGrid dialogs, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, WidgetResizeBarView, HomeLayoutConfig, CustomWidgetItem, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
- * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, dispatches lock/search/status-bar gestures, binds/configures/removes AppWidgets, persists layout & widgets, requests coarse location permission, launches apps/shortcuts/settings.
+ * - Dependencies: AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
+ * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, tracks and dismisses modal Dialogs across HOME/destroy, dispatches lock/search/status-bar gestures, binds/configures/prunes/removes AppWidgets across Home and Left/Right Spaces, persists layout/widgets/spaces, launches apps/shortcuts/calendar/wallpaper/settings, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -16,11 +16,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -50,10 +55,15 @@ import id.sanja.launcher.data.defaultFavoriteKeys
 import id.sanja.launcher.data.resolveFavoriteLabel
 import id.sanja.launcher.gesture.LauncherAccessibilityService
 import id.sanja.launcher.media.MediaRepository
+import id.sanja.launcher.model.ClockStyle
 import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeAlign
 import id.sanja.launcher.model.HomeLayoutConfig
 import id.sanja.launcher.model.ListRow
+import id.sanja.launcher.model.PlacementMode
+import id.sanja.launcher.model.SpaceItem
+import id.sanja.launcher.model.SpacePageConfig
+import id.sanja.launcher.model.SpaceSide
 import id.sanja.launcher.model.SurfaceMode
 import id.sanja.launcher.model.WaveEntry
 import id.sanja.launcher.model.buildAllAppsRows
@@ -63,8 +73,19 @@ import id.sanja.launcher.widget.WidgetHostManager
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.util.UUID
+import kotlin.math.roundToInt
 
 class HomeActivity : AppCompatActivity(), KoinComponent {
+
+    private sealed interface WidgetTarget {
+        data object Home : WidgetTarget
+        data class Space(
+            val spaceId: String,
+            val tapXFrac: Float,
+            val tapYFrac: Float,
+        ) : WidgetTarget
+    }
 
     private val repository: AppRepository by inject()
     private val iconLoader: IconLoader by inject()
@@ -74,21 +95,28 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var backgroundTint: View
+    private lateinit var workspacePager: HomeWorkspacePager
+    private lateinit var homePageContainer: FrameLayout
     private lateinit var list: RecyclerView
     private lateinit var wave: AlphabetWaveView
     private lateinit var pullIndicator: PullConfirmIndicatorView
+    private lateinit var workspaceOverview: WorkspaceOverviewView
     private lateinit var widgetMenu: WidgetMenuView
     private lateinit var moveWidgetOverlay: MoveWidgetOverlayView
     private lateinit var widgetPickerSheet: WidgetPickerSheetView
+    private lateinit var appPickerSheet: AppPickerSheetView
     private lateinit var widgetResizeBar: WidgetResizeBarView
     private lateinit var searchOverlay: SearchOverlayView
     private lateinit var appPopup: AppPopupView
     private lateinit var settingsSheet: SettingsSheetView
+    private lateinit var styleFontSheet: StyleFontSheetView
     private lateinit var gestureController: HomeGestureController
     private lateinit var widgetHostManager: WidgetHostManager
     private lateinit var homeAdapter: HomeAdapter
     private val layoutManager = LinearLayoutManager(this)
     private var wallpaperTheme = WallpaperTheme(this)
+    private var clockTypefaceCache: Typeface = Typeface.SANS_SERIF
+    private var appTypefaceCache: Typeface = Typeface.SANS_SERIF
 
     private var allApps: List<AppRepository.InstalledApp> = emptyList()
     private var appsByKey: Map<String, AppRepository.InstalledApp> = emptyMap()
@@ -103,11 +131,21 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var topBarInset: Int = 0
     private var bottomBarInset: Int = 0
     private var activeLocationDialog: Dialog? = null
+    private val activeDialogs = LinkedHashSet<Dialog>()
+    private val spaceViews = HashMap<String, SpacePageView>()
+    private var spacePageIdsInOrder: List<String> = emptyList()
+    private var homePageIndex: Int = 0
+    private var overviewTapOrigin: Triple<String, Float, Float>? = null
+    private var pendingWidgetTarget: WidgetTarget = WidgetTarget.Home
     private var pendingBindWidgetId: Int = -1
     private var pendingBindLabel: String? = null
     private var pendingBindHeightDp: Int? = null
+    private var pendingBindTarget: WidgetTarget = WidgetTarget.Home
     private var pendingConfigureWidgetId: Int = -1
     private var pendingConfigureItem: CustomWidgetItem? = null
+    private var pendingConfigureTarget: WidgetTarget = WidgetTarget.Home
+    private var pendingConfigureGridSpan: Pair<Int, Int>? = null
+    private var pendingAppTarget: Triple<String, Float, Float>? = null
 
     private val widgetBindLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -118,12 +156,14 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         ) ?: pendingBindWidgetId
         val fallbackLabel = pendingBindLabel
         val fallbackHeightDp = pendingBindHeightDp
+        val target = pendingBindTarget
         pendingBindWidgetId = -1
         pendingBindLabel = null
         pendingBindHeightDp = null
+        pendingBindTarget = WidgetTarget.Home
 
         if (result.resultCode == RESULT_OK && widgetId >= 0) {
-            proceedAfterBind(widgetId, fallbackLabel, fallbackHeightDp)
+            proceedAfterBind(widgetId, fallbackLabel, fallbackHeightDp, target)
         } else if (widgetId >= 0) {
             widgetHostManager.deleteAppWidgetId(widgetId)
         }
@@ -136,7 +176,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             lifecycleScope.launch {
                 val res = weatherRepository.useDeviceLocation()
                 if (res.isSuccess) {
-                    activeLocationDialog?.dismiss()
+                    activeLocationDialog?.takeIf { it.isShowing }?.dismiss()
                     activeLocationDialog = null
                 }
                 if (settingsSheet.isOpen) refreshSettingsSheet()
@@ -159,6 +199,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             window.isStatusBarContrastEnforced = false
         }
         homeLayoutCache = prefs.homeLayout()
+        clockTypefaceCache = LauncherFonts.resolve(this, prefs.clockFontId())
+        appTypefaceCache = LauncherFonts.resolve(this, prefs.appFontId())
         widgetHostManager = WidgetHostManager(this)
         rootContainer = buildRoot()
         setContentView(rootContainer)
@@ -168,6 +210,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             widgetHostManager = widgetHostManager,
             theme = { wallpaperTheme.palette },
             layoutConfig = { homeLayoutCache },
+            clockTypeface = { clockTypefaceCache },
+            appTypeface = { appTypefaceCache },
             use24Hour = { prefs.clock24Hour() },
             hideFavoriteLabels = { prefs.hideFavoriteLabels() },
             favoriteLabel = { app -> resolveFavoriteLabel(app, customLabelsCache) },
@@ -177,6 +221,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             useFahrenheit = { prefs.useFahrenheit() },
             mediaState = { mediaRepository.state.value },
             onClockClick = ::openClock,
+            onDateClick = ::openCalendar,
             onClockLongClick = ::openWidgetMenu,
             onWeatherClick = ::openWeatherModal,
             onMediaOpen = { mediaRepository.openMediaApp(this) },
@@ -187,38 +232,34 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             onCustomWidgetLongClick = ::openCustomWidgetMenu,
             onAppClick = ::launchApp,
             onAppLongClick = { app, _ -> openAppPopup(app) },
-            onEmptyFavoritesClick = { setMode(SurfaceMode.ALL_APPS, scrollToTop = true) },
         )
         list.layoutManager = layoutManager
         list.adapter = homeAdapter
-        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                if (currentMode != SurfaceMode.SEARCH) {
-                    wave.onListScrollStateChanged(newState != RecyclerView.SCROLL_STATE_IDLE)
-                }
-            }
-
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0 && currentMode != SurfaceMode.SEARCH) {
-                    wave.revealTemporarily()
-                }
-            }
-        })
 
         applyThemeAndBars()
+        refreshTypography()
+        refreshAppIconSizes()
         wireWaveCallbacks()
         wireWindowInsets()
+        rebuildWorkspacePages()
 
         onBackPressedDispatcher.addCallback(this) {
             when {
-                widgetResizeBar.isOpen -> finishActiveWidgetResize()
-                moveWidgetOverlay.isOpen -> moveWidgetOverlay.dismiss()
-                widgetPickerSheet.isOpen -> widgetPickerSheet.dismiss()
-                widgetMenu.isOpen -> widgetMenu.dismiss()
+                styleFontSheet.isOpen -> styleFontSheet.dismiss()
                 settingsSheet.isOpen -> settingsSheet.dismiss()
                 appPopup.isOpen -> appPopup.dismiss()
+                widgetPickerSheet.isOpen -> widgetPickerSheet.dismiss()
+                appPickerSheet.isOpen -> appPickerSheet.dismiss()
                 searchOverlay.isOpen -> searchOverlay.close()
+                widgetMenu.isOpen -> widgetMenu.dismiss()
+                workspaceOverview.isOpen -> workspaceOverview.dismiss(notifyDismissed = true)
+                widgetResizeBar.isOpen -> finishActiveWidgetResize()
+                moveWidgetOverlay.isOpen -> moveWidgetOverlay.dismiss()
+                activeSpacePageView()?.isEditingOrDragging == true ->
+                    activeSpacePageView()?.exitEditMode(commit = true)
                 currentMode == SurfaceMode.ALL_APPS -> setMode(SurfaceMode.HOME, scrollToTop = true)
+                workspacePager.currentPageIndex != homePageIndex ->
+                    workspacePager.scrollToPage(homePageIndex, smooth = true)
             }
         }
 
@@ -254,27 +295,52 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        dismissAllDialogs()
         if (::gestureController.isInitialized) {
             gestureController.cancelPending(if (::list.isInitialized) list else null)
         }
         if (::pullIndicator.isInitialized) pullIndicator.hideImmediately()
+        spaceViews.values.forEach { it.exitEditMode(commit = true) }
+        if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
         if (::widgetResizeBar.isInitialized && widgetResizeBar.isOpen) finishActiveWidgetResize()
         if (::moveWidgetOverlay.isInitialized && moveWidgetOverlay.isOpen) moveWidgetOverlay.dismiss()
+        if (::appPickerSheet.isInitialized && appPickerSheet.isOpen) appPickerSheet.dismiss()
         if (::widgetPickerSheet.isInitialized && widgetPickerSheet.isOpen) widgetPickerSheet.dismiss()
         if (::widgetMenu.isInitialized && widgetMenu.isOpen) widgetMenu.dismiss()
+        if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
+            workspaceOverview.dismiss(notifyDismissed = false)
+        }
         if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
         if (::appPopup.isInitialized && appPopup.isOpen) appPopup.dismiss()
         if (::searchOverlay.isInitialized && searchOverlay.isOpen) searchOverlay.close()
         if (currentMode != SurfaceMode.HOME) {
             setMode(SurfaceMode.HOME, scrollToTop = true)
-        } else if (::list.isInitialized) {
-            layoutManager.scrollToPositionWithOffset(0, 0)
-            wave.hideImmediately()
+        } else {
+            if (::workspacePager.isInitialized && workspacePager.currentPageIndex != homePageIndex) {
+                workspacePager.scrollToPage(homePageIndex, smooth = false)
+            }
+            if (::list.isInitialized) {
+                layoutManager.scrollToPositionWithOffset(0, 0)
+                wave.hideImmediately()
+            }
         }
     }
 
     override fun onSearchRequested(): Boolean {
         if (::searchOverlay.isInitialized) {
+            dismissAllDialogs()
+            if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
+            if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
+            if (::appPopup.isInitialized && appPopup.isOpen) appPopup.dismiss()
+            if (::widgetPickerSheet.isInitialized && widgetPickerSheet.isOpen) widgetPickerSheet.dismiss()
+            if (::appPickerSheet.isInitialized && appPickerSheet.isOpen) appPickerSheet.dismiss()
+            if (::widgetMenu.isInitialized && widgetMenu.isOpen) widgetMenu.dismiss()
+            if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
+                workspaceOverview.dismiss(notifyDismissed = false)
+            }
+            if (::widgetResizeBar.isInitialized && widgetResizeBar.isOpen) finishActiveWidgetResize()
+            if (::moveWidgetOverlay.isInitialized && moveWidgetOverlay.isOpen) moveWidgetOverlay.dismiss()
+            activeSpacePageView()?.exitEditMode(commit = true)
             openSearch()
             return true
         }
@@ -283,11 +349,21 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     override fun onResume() {
         super.onResume()
-        applyThemeAndBars()
         if (prefs.showMediaPlayer()) mediaRepository.refresh()
         if (prefs.showWeather()) weatherRepository.refreshIfStale()
-        if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
-        if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+        applyThemeAndBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val nightMask = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (nightMask != Configuration.UI_MODE_NIGHT_UNDEFINED) {
+            val resConfig = resources.configuration
+            if ((resConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != nightMask) {
+                resConfig.uiMode = (resConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMask
+            }
+        }
+        applyThemeAndBars(newConfig)
     }
 
     override fun onStart() {
@@ -316,6 +392,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     override fun onDestroy() {
+        dismissAllDialogs()
+        if (::workspaceOverview.isInitialized) workspaceOverview.dismiss(notifyDismissed = false)
         if (::widgetHostManager.isInitialized) widgetHostManager.clearViewCache()
         super.onDestroy()
     }
@@ -329,11 +407,21 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 pendingConfigureWidgetId,
             ) ?: pendingConfigureWidgetId
             val item = pendingConfigureItem
+            val target = pendingConfigureTarget
+            val gridSpan = pendingConfigureGridSpan
             pendingConfigureWidgetId = -1
             pendingConfigureItem = null
+            pendingConfigureTarget = WidgetTarget.Home
+            pendingConfigureGridSpan = null
 
             if (resultCode == RESULT_OK && widgetId >= 0 && item != null) {
-                commitCustomWidget(item)
+                when (target) {
+                    WidgetTarget.Home -> commitCustomWidget(item)
+                    is WidgetTarget.Space -> {
+                        val (colsSpan, rowsSpan) = gridSpan ?: (2 to 2)
+                        commitSpaceWidget(target, item, colsSpan, rowsSpan)
+                    }
+                }
             } else if (widgetId >= 0) {
                 widgetHostManager.deleteAppWidgetId(widgetId)
             }
@@ -364,7 +452,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             isHomeMode = { currentMode == SurfaceMode.HOME },
             isDoubleTapLockEnabled = { prefs.doubleTapToLock() },
             isSwipeDownStatusBarEnabled = { prefs.swipeDownStatusBar() },
-            isSwipeUpSearchEnabled = { prefs.swipeUpSearch() },
             onPullProgress = { action, progress, armed ->
                 pullIndicator.updatePull(action, progress, armed)
             },
@@ -373,7 +460,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             },
             onDoubleTapEmptySpace = ::lockScreen,
             onSwipeDownStatusBar = ::openStatusBar,
-            onSwipeUpSearch = ::openSearch,
         )
 
         list = object : RecyclerView(this) {
@@ -439,13 +525,36 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             context = this,
             callbacks = object : WidgetMenuView.Callbacks {
                 override fun onMoveWidget() = openMoveWidget()
+                override fun onOpenClockStyle() = openClockStyle()
+                override fun onOpenAppFont() = openAppFont()
                 override fun onOpenSettings() = openSettings()
-                override fun onAddCustomWidget() = openWidgetPicker()
+                override fun onChangeWallpaper() = openWallpaperPicker()
+                override fun onAddCustomWidget() = openWidgetPicker(WidgetTarget.Home)
+                override fun onAddSpace(side: SpaceSide) = addSpace(side)
                 override fun onResizeCustomWidget(item: CustomWidgetItem) = openWidgetResize(item)
                 override fun onMoveCustomWidget(item: CustomWidgetItem, delta: Int) =
                     moveCustomWidget(item, delta)
                 override fun onRemoveCustomWidget(item: CustomWidgetItem) =
                     removeCustomWidget(item)
+                override fun onSpaceAddApp(spaceId: String, tapXFrac: Float, tapYFrac: Float) =
+                    openAppPicker(spaceId, tapXFrac, tapYFrac)
+                override fun onSpaceAddWidget(spaceId: String, tapXFrac: Float, tapYFrac: Float) =
+                    openWidgetPicker(WidgetTarget.Space(spaceId, tapXFrac, tapYFrac))
+                override fun onSpaceTogglePlacementMode(spaceId: String) =
+                    toggleSpacePlacementMode(spaceId)
+                override fun onSpaceConfigureGridSize(spaceId: String) =
+                    openSpaceGridDialog(spaceId)
+                override fun onRemoveSpace(spaceId: String) =
+                    removeSpace(spaceId)
+                override fun onSpaceItemMoveResize(spaceId: String, item: SpaceItem) {
+                    spaceViews[spaceId]?.enterEditMode(item.id)
+                }
+                override fun onSpaceItemToggleLabel(spaceId: String, item: SpaceItem.AppIcon) =
+                    toggleSpaceItemLabel(spaceId, item)
+                override fun onSpaceItemAppInfo(appKey: String) =
+                    openAppInfoByKey(appKey)
+                override fun onSpaceItemRemove(spaceId: String, item: SpaceItem) =
+                    removeSpaceItem(spaceId, item)
             },
         ).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -495,17 +604,90 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             )
         }
 
+        appPickerSheet = AppPickerSheetView(
+            context = this,
+            iconLoader = iconLoader,
+            callbacks = object : AppPickerSheetView.Callbacks {
+                override fun onAppSelected(app: AppRepository.InstalledApp) {
+                    handleAppSelectedForSpace(app)
+                }
+
+                override fun onDismissed() {
+                    pendingAppTarget = null
+                }
+            },
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        styleFontSheet = StyleFontSheetView(
+            context = this,
+            iconLoader = iconLoader,
+            callbacks = styleFontCallbacks,
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        homePageContainer = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            addView(list)
+            addView(wave)
+        }
+
+        workspaceOverview = WorkspaceOverviewView(
+            context = this,
+            callbacks = overviewCallbacks,
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        workspacePager = HomeWorkspacePager(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            isPagingBlocked = {
+                currentMode != SurfaceMode.HOME ||
+                    wave.isActiveDrag ||
+                    moveWidgetOverlay.isOpen ||
+                    widgetResizeBar.isOpen ||
+                    workspaceOverview.isOpen ||
+                    widgetMenu.isOpen ||
+                    widgetPickerSheet.isOpen ||
+                    appPickerSheet.isOpen ||
+                    settingsSheet.isOpen ||
+                    styleFontSheet.isOpen ||
+                    appPopup.isOpen ||
+                    searchOverlay.isOpen ||
+                    activeSpacePageView()?.isEditingOrDragging == true
+            }
+        }
+
         root.addView(backgroundTint)
-        root.addView(list)
-        root.addView(wave)
+        root.addView(workspacePager)
         root.addView(pullIndicator)
         root.addView(moveWidgetOverlay)
         root.addView(widgetResizeBar)
+        root.addView(workspaceOverview)
         root.addView(widgetMenu)
         root.addView(searchOverlay)
-        root.addView(appPopup)
+        root.addView(appPickerSheet)
         root.addView(widgetPickerSheet)
+        root.addView(appPopup)
         root.addView(settingsSheet)
+        root.addView(styleFontSheet)
         return root
     }
 
@@ -539,18 +721,23 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             topBarInset = bars.top
             bottomBarInset = bars.bottom
             applyListPadding()
+            workspacePager.updateBottomInset(bars.bottom)
+            spaceViews.values.forEach { it.updateInsets(bars.top, bars.bottom) }
             wave.updatePadding(top = bars.top, bottom = bars.bottom)
             pullIndicator.updateInsets(top = bars.top, bottom = bars.bottom)
             moveWidgetOverlay.updateInsets(top = bars.top, bottom = bars.bottom)
             widgetResizeBar.updateInsets(bottom = bars.bottom)
+            workspaceOverview.updateInsets(top = bars.top, bottom = bars.bottom)
             widgetMenu.updateInsets(top = bars.top, bottom = bars.bottom)
             searchOverlay.updateInsets(
                 topBarInset = bars.top,
                 bottomInset = maxOf(bars.bottom, ime.bottom),
             )
             appPopup.updateInsets(top = bars.top, bottom = bars.bottom)
+            appPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             widgetPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             settingsSheet.updateInsets(bottom = bars.bottom)
+            styleFontSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             insets
         }
     }
@@ -574,13 +761,31 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         )
     }
 
-    private fun applyThemeAndBars() {
-        val p = wallpaperTheme.refresh()
+    private fun applyThemeAndBars(config: Configuration? = null) {
+        val p = wallpaperTheme.refresh(config)
+        workspacePager.applyPalette(p)
+        spaceViews.values.forEach { it.applyPalette(p) }
         wave.applyPalette(p)
         pullIndicator.applyPalette(p)
+        if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
+        if (::searchOverlay.isInitialized) searchOverlay.applyTheme(p.ui)
+        if (::moveWidgetOverlay.isInitialized && moveWidgetOverlay.isOpen) moveWidgetOverlay.applyLiveTheme(p)
+        if (::widgetResizeBar.isInitialized && widgetResizeBar.isOpen) widgetResizeBar.applyLiveTheme(p)
+        if (::widgetPickerSheet.isInitialized && widgetPickerSheet.isOpen) widgetPickerSheet.applyLiveTheme(p)
+        if (::appPickerSheet.isInitialized && appPickerSheet.isOpen) appPickerSheet.applyLiveTheme(p)
+        if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.applyLiveTheme(p)
+        if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+        if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
+            refreshOverviewIfOpen(focusKey = null)
+        }
+        updateSystemBarAppearance(p)
+    }
+
+    private fun updateSystemBarAppearance(p: WallpaperTheme.Palette) {
+        val searchLight = ::searchOverlay.isInitialized && searchOverlay.isOpen && !p.ui.isDark
         val controller = WindowInsetsControllerCompat(window, rootContainer)
-        controller.isAppearanceLightStatusBars = !p.isDarkWallpaper
-        controller.isAppearanceLightNavigationBars = !p.isDarkWallpaper
+        controller.isAppearanceLightStatusBars = searchLight || !p.isDarkWallpaper
+        controller.isAppearanceLightNavigationBars = searchLight || !p.isDarkWallpaper
     }
 
     private fun render(apps: List<AppRepository.InstalledApp>) {
@@ -590,6 +795,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             prefs.ensureInitialized(defaultFavoriteKeys(apps, packageName))
         }
         rebuildLists()
+        spaceViews.values.forEach { it.updateApps(apps) }
         searchOverlay.updateApps(apps.filter { it.key !in prefs.hidden() }, customLabelsCache)
         if (settingsSheet.isOpen) refreshSettingsSheet()
     }
@@ -606,8 +812,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         val showMedia = prefs.showMediaPlayer() && mediaRepository.state.value != null
         lastMediaVisible = showMedia
         val storedWidgets = prefs.customWidgets()
-        val validWidgets = storedWidgets.filter { widgetHostManager.providerInfo(it.appWidgetId) != null }
-        if (validWidgets.size != storedWidgets.size) {
+        val (validWidgets, invalidWidgets) = storedWidgets.partition {
+            widgetHostManager.providerInfo(it.appWidgetId) != null
+        }
+        if (invalidWidgets.isNotEmpty()) {
+            invalidWidgets.forEach { widgetHostManager.deleteAppWidgetId(it.appWidgetId) }
             prefs.setCustomWidgets(validWidgets)
         }
         homeRows = buildHomeRows(
@@ -625,6 +834,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         } else if (currentMode == SurfaceMode.ALL_APPS) {
             homeAdapter.submit(allAppsRows, homeMode = false)
         }
+        rebuildWorkspacePages()
     }
 
     private fun setMode(newMode: SurfaceMode, scrollToTop: Boolean) {
@@ -633,8 +843,17 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             return
         }
         currentMode = newMode
+        if (newMode == SurfaceMode.HOME && ::searchOverlay.isInitialized && searchOverlay.isOpen) {
+            searchOverlay.close()
+        }
         applyListPadding()
         wave.setActiveMode(newMode)
+        workspacePager.animate().cancel()
+        workspacePager.alpha = 1f
+        workspacePager.visibility = View.VISIBLE
+        if (workspacePager.currentPageIndex != homePageIndex) {
+            workspacePager.scrollToPage(homePageIndex, smooth = false)
+        }
         list.visibility = View.VISIBLE
         wave.visibility = View.VISIBLE
         list.animate().cancel()
@@ -656,11 +875,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             }
         } else {
             homeAdapter.submit(allAppsRows, homeMode = false)
-            wave.revealTemporarily()
         }
         if (scrollToTop) {
             layoutManager.scrollToPositionWithOffset(0, 0)
         }
+        updateSystemBarAppearance(wallpaperTheme.palette)
     }
 
     private fun openSearch() {
@@ -670,18 +889,25 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         currentMode = SurfaceMode.SEARCH
         wave.hideImmediately()
+        workspacePager.animate().cancel()
         list.animate().cancel()
         wave.animate().cancel()
+        workspacePager.alpha = 0f
+        workspacePager.visibility = View.INVISIBLE
         list.alpha = 0f
         wave.alpha = 0f
         list.visibility = View.INVISIBLE
         wave.visibility = View.INVISIBLE
         searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
         searchOverlay.open()
+        updateSystemBarAppearance(wallpaperTheme.palette)
     }
 
     private fun onSearchClosed() {
-        setMode(preSearchMode, scrollToTop = false)
+        if (currentMode == SurfaceMode.SEARCH) {
+            setMode(preSearchMode, scrollToTop = false)
+        }
+        updateSystemBarAppearance(wallpaperTheme.palette)
     }
 
     private fun openAppPopup(app: AppRepository.InstalledApp) {
@@ -701,6 +927,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             shortcuts = shortcuts,
             shortcutIcons = shortcutIcons,
             palette = wallpaperTheme.palette,
+            appTypeface = appTypefaceCache,
         )
     }
 
@@ -758,30 +985,61 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
     }
 
-    private fun openRenameDialog(app: AppRepository.InstalledApp) {
-        RenameDialog.show(
-            context = this,
-            originalLabel = app.label,
-            currentCustomLabel = prefs.customLabel(app.key),
-            palette = wallpaperTheme.palette,
-        ) { newName ->
-            prefs.setCustomLabel(app.key, newName, app.label)
-            rebuildLists()
-            searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
-            if (settingsSheet.isOpen) refreshSettingsSheet()
+    private fun trackDialog(dialog: Dialog): Dialog {
+        activeDialogs.add(dialog)
+        return dialog
+    }
+
+    private fun untrackDialog(dialog: Dialog) {
+        activeDialogs.remove(dialog)
+        if (activeLocationDialog === dialog) {
+            activeLocationDialog = null
         }
     }
 
+    private fun dismissAllDialogs() {
+        val snapshot = activeDialogs.toList()
+        activeDialogs.clear()
+        activeLocationDialog = null
+        for (dialog in snapshot) {
+            runCatching {
+                if (dialog.isShowing) dialog.dismiss()
+            }
+        }
+    }
+
+    private fun openRenameDialog(app: AppRepository.InstalledApp) {
+        if (isFinishing || isDestroyed) return
+        trackDialog(
+            RenameDialog.show(
+                context = this,
+                originalLabel = app.label,
+                currentCustomLabel = prefs.customLabel(app.key),
+                palette = wallpaperTheme.palette,
+                onDismiss = ::untrackDialog,
+            ) { newName ->
+                prefs.setCustomLabel(app.key, newName, app.label)
+                rebuildLists()
+                searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
+                if (settingsSheet.isOpen) refreshSettingsSheet()
+            },
+        )
+    }
+
     private fun openWeatherModal() {
+        if (isFinishing || isDestroyed) return
         val snap = weatherRepository.weather.value
         if (snap != null) {
-            WeatherDialog.showDetails(
-                context = this,
-                snapshot = snap,
-                useFahrenheit = prefs.useFahrenheit(),
-                palette = wallpaperTheme.palette,
-                onRefresh = { weatherRepository.refreshIfStale(force = true) },
-                onChangeLocation = ::openWeatherLocationPicker,
+            trackDialog(
+                WeatherDialog.showDetails(
+                    context = this,
+                    snapshot = snap,
+                    useFahrenheit = prefs.useFahrenheit(),
+                    palette = wallpaperTheme.palette,
+                    onRefresh = { weatherRepository.refreshIfStale(force = true) },
+                    onChangeLocation = ::openWeatherLocationPicker,
+                    onDismiss = ::untrackDialog,
+                ),
             )
         } else {
             openWeatherLocationPicker()
@@ -789,23 +1047,27 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openWeatherLocationPicker() {
+        if (isFinishing || isDestroyed) return
         val currentCity = prefs.weatherLocation()?.cityName
             ?: weatherRepository.weather.value?.cityName
-        activeLocationDialog?.dismiss()
-        activeLocationDialog = WeatherDialog.showLocationPicker(
-            context = this,
-            currentCity = currentCity,
-            palette = wallpaperTheme.palette,
-            coroutineScope = lifecycleScope,
-            onUseGps = {
-                if (weatherRepository.hasLocationPermission()) {
-                    weatherRepository.useDeviceLocation()
-                } else {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    Result.failure(SecurityException("Requesting coarse location"))
-                }
-            },
-            onSaveCity = { query -> weatherRepository.setManualCity(query) },
+        activeLocationDialog?.takeIf { it.isShowing }?.dismiss()
+        activeLocationDialog = trackDialog(
+            WeatherDialog.showLocationPicker(
+                context = this,
+                currentCity = currentCity,
+                palette = wallpaperTheme.palette,
+                coroutineScope = lifecycleScope,
+                onUseGps = {
+                    if (weatherRepository.hasLocationPermission()) {
+                        weatherRepository.useDeviceLocation()
+                    } else {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        Result.failure(SecurityException("Requesting coarse location"))
+                    }
+                },
+                onSaveCity = { query -> weatherRepository.setManualCity(query) },
+                onDismiss = ::untrackDialog,
+            ),
         )
     }
 
@@ -821,12 +1083,19 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     private fun buildSettingsState(): SettingsSheetView.SettingsState {
         val is24 = prefs.clock24Hour() ?: android.text.format.DateFormat.is24HourFormat(this)
+        val clockFontLabel = LauncherFonts.labelFor(this, prefs.clockFontId())
+        val styleName = getString(
+            if (homeLayoutCache.clockStyle == ClockStyle.STACKED) R.string.clock_style_stacked else R.string.clock_style_inline,
+        )
         return SettingsSheetView.SettingsState(
             apps = allApps,
             favoriteKeys = prefs.favorites().toSet(),
             customLabels = customLabelsCache,
             hiddenKeys = prefs.hidden(),
             hideFavoriteLabels = prefs.hideFavoriteLabels(),
+            clockStyleSummary = "$clockFontLabel · $styleName",
+            appFontLabel = LauncherFonts.labelFor(this, prefs.appFontId()),
+            iconSizeDp = homeLayoutCache.iconSizeDp,
             use24Hour = is24,
             showWeather = prefs.showWeather(),
             weatherLocationLabel = currentWeatherLocationLabel(),
@@ -835,7 +1104,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             hasMediaAccess = mediaRepository.isAccessGranted(),
             doubleTapToLock = prefs.doubleTapToLock(),
             swipeDownStatusBar = prefs.swipeDownStatusBar(),
-            swipeUpSearch = prefs.swipeUpSearch(),
             hasAccessibilityAccess = LauncherAccessibilityService.isEnabled(this),
             palette = wallpaperTheme.palette,
         )
@@ -846,7 +1114,158 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openWidgetMenu() {
-        widgetMenu.show(wallpaperTheme.palette)
+        openWorkspaceOverview(focusKey = HOME_PAGE_KEY, tapOrigin = null)
+    }
+
+    private fun openWorkspaceOverview(focusKey: String, tapOrigin: Triple<String, Float, Float>?) {
+        if (::searchOverlay.isInitialized && searchOverlay.isOpen) {
+            setMode(SurfaceMode.HOME, scrollToTop = false)
+        }
+        finishActiveWidgetResize()
+        activeSpacePageView()?.exitEditMode(commit = true)
+        if (moveWidgetOverlay.isOpen) moveWidgetOverlay.dismiss()
+        if (widgetMenu.isOpen) widgetMenu.dismiss()
+        overviewTapOrigin = tapOrigin
+        workspaceOverview.open(captureOverviewPages(), focusKey, wallpaperTheme.palette)
+    }
+
+    private fun refreshOverviewIfOpen(focusKey: String?) {
+        if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
+            workspaceOverview.refreshPages(captureOverviewPages(), focusKey, wallpaperTheme.palette)
+        }
+    }
+
+    private fun captureOverviewPages(): List<WorkspaceOverviewView.OverviewPage> {
+        val pagesById = prefs.spacePages().associateBy { it.id }
+        return spacePageIdsInOrder.map { key ->
+            if (key == HOME_PAGE_KEY) {
+                WorkspaceOverviewView.OverviewPage(
+                    key = HOME_PAGE_KEY,
+                    isHome = true,
+                    title = getString(R.string.overview_home_label),
+                    spaceConfig = null,
+                    preview = capturePageSnapshot(homePageContainer),
+                )
+            } else {
+                val cfg = pagesById[key]
+                val title = getString(
+                    if (cfg?.side == SpaceSide.LEFT) R.string.space_title_left else R.string.space_title_right,
+                )
+                WorkspaceOverviewView.OverviewPage(
+                    key = key,
+                    isHome = false,
+                    title = title,
+                    spaceConfig = cfg,
+                    preview = spaceViews[key]?.let(::capturePageSnapshot),
+                )
+            }
+        }
+    }
+
+    private fun capturePageSnapshot(view: View): Bitmap? {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return null
+        val scale = 0.36f
+        val bw = (w * scale).roundToInt().coerceAtLeast(1)
+        val bh = (h * scale).roundToInt().coerceAtLeast(1)
+        return runCatching {
+            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { bmp ->
+                val canvas = Canvas(bmp)
+                canvas.scale(scale, scale)
+                view.draw(canvas)
+            }
+        }.getOrNull()
+    }
+
+    private fun reorderWorkspacePages(orderedPageKeys: List<String>) {
+        val homeIdx = orderedPageKeys.indexOf(HOME_PAGE_KEY)
+        if (homeIdx < 0) return
+        val byId = prefs.spacePages().associateBy { it.id }
+        val reordered = ArrayList<SpacePageConfig>()
+        orderedPageKeys.forEachIndexed { idx, key ->
+            if (key == HOME_PAGE_KEY) return@forEachIndexed
+            val existing = byId[key] ?: return@forEachIndexed
+            val side = if (idx < homeIdx) SpaceSide.LEFT else SpaceSide.RIGHT
+            reordered.add(existing.copy(side = side))
+        }
+        if (reordered.size != byId.size) return
+        prefs.setSpacePages(reordered)
+        rebuildWorkspacePages()
+    }
+
+    private val overviewCallbacks = object : WorkspaceOverviewView.Callbacks {
+        override fun onSelectPage(pageKey: String) {
+            val idx = spacePageIdsInOrder.indexOf(pageKey)
+            if (idx >= 0) {
+                workspacePager.scrollToPage(idx, smooth = true)
+            }
+        }
+
+        override fun onPagesReordered(orderedPageKeys: List<String>) {
+            reorderWorkspacePages(orderedPageKeys)
+        }
+
+        override fun onAddSpace(side: SpaceSide) {
+            val created = prefs.addSpacePage(side)
+            rebuildWorkspacePages()
+            refreshOverviewIfOpen(focusKey = created.id)
+        }
+
+        override fun onRemoveSpace(spaceId: String) {
+            removeSpace(spaceId)
+            refreshOverviewIfOpen(focusKey = HOME_PAGE_KEY)
+        }
+
+        override fun onOpenMoveWidget() = openMoveWidget()
+
+        override fun onOpenSettings() = openSettings()
+
+        override fun onChangeWallpaper() = openWallpaperPicker()
+
+        override fun onAddHomeWidget() = openWidgetPicker(WidgetTarget.Home)
+
+        override fun onSpaceAddApp(spaceId: String) {
+            val origin = overviewTapOrigin?.takeIf { it.first == spaceId }
+            val tx = origin?.second ?: 0.5f
+            val ty = origin?.third ?: 0.35f
+            openAppPicker(spaceId, tx, ty)
+        }
+
+        override fun onSpaceAddWidget(spaceId: String) {
+            val origin = overviewTapOrigin?.takeIf { it.first == spaceId }
+            val tx = origin?.second ?: 0.5f
+            val ty = origin?.third ?: 0.4f
+            openWidgetPicker(WidgetTarget.Space(spaceId, tx, ty))
+        }
+
+        override fun onSpaceToggleMode(spaceId: String) {
+            toggleSpacePlacementMode(spaceId)
+            refreshOverviewIfOpen(focusKey = spaceId)
+        }
+
+        override fun onSpaceConfigureGrid(spaceId: String) {
+            openSpaceGridDialog(spaceId)
+        }
+
+        override fun onOverviewOpenChanged(open: Boolean) {
+            if (!open && currentMode == SurfaceMode.SEARCH) return
+            workspacePager.animate().cancel()
+            val targetAlpha = if (open) 0f else 1f
+            workspacePager.animate()
+                .alpha(targetAlpha)
+                .setDuration(if (open) 160L else 180L)
+                .start()
+        }
+
+        override fun onDismissed(focusedPageKey: String?) {
+            if (focusedPageKey != null) {
+                val idx = spacePageIdsInOrder.indexOf(focusedPageKey)
+                if (idx >= 0) {
+                    workspacePager.scrollToPage(idx, smooth = true)
+                }
+            }
+        }
     }
 
     private fun openCustomWidgetMenu(item: CustomWidgetItem) {
@@ -861,22 +1280,30 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         )
     }
 
-    private fun openWidgetPicker() {
+    private fun openWidgetPicker(target: WidgetTarget = WidgetTarget.Home) {
+        pendingWidgetTarget = target
+        if (::searchOverlay.isInitialized && searchOverlay.isOpen) {
+            setMode(SurfaceMode.HOME, scrollToTop = false)
+        }
         finishActiveWidgetResize()
+        activeSpacePageView()?.exitEditMode(commit = true)
         if (moveWidgetOverlay.isOpen) moveWidgetOverlay.dismiss()
         widgetPickerSheet.open(wallpaperTheme.palette)
     }
 
     private fun handleWidgetOptionSelected(option: WidgetHostManager.WidgetOption) {
         widgetPickerSheet.dismiss()
+        val target = pendingWidgetTarget
+        pendingWidgetTarget = WidgetTarget.Home
         val appWidgetId = widgetHostManager.allocateAppWidgetId()
         val provider = option.providerInfo
         if (widgetHostManager.bindIfAllowed(appWidgetId, provider)) {
-            proceedAfterBind(appWidgetId, option.label, option.defaultHeightDp)
+            proceedAfterBind(appWidgetId, option.label, option.defaultHeightDp, target)
         } else {
             pendingBindWidgetId = appWidgetId
             pendingBindLabel = option.label
             pendingBindHeightDp = option.defaultHeightDp
+            pendingBindTarget = target
             val launched = runCatching {
                 widgetBindLauncher.launch(widgetHostManager.buildBindIntent(appWidgetId, provider))
                 true
@@ -885,6 +1312,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 pendingBindWidgetId = -1
                 pendingBindLabel = null
                 pendingBindHeightDp = null
+                pendingBindTarget = WidgetTarget.Home
                 widgetHostManager.deleteAppWidgetId(appWidgetId)
                 Toast.makeText(this, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
             }
@@ -895,6 +1323,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         appWidgetId: Int,
         fallbackLabel: String?,
         fallbackHeightDp: Int?,
+        target: WidgetTarget,
     ) {
         val provider = widgetHostManager.providerInfo(appWidgetId)
         if (provider == null) {
@@ -913,17 +1342,35 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             label = label,
             heightDp = heightDp,
         )
+        val gridSpan = if (target is WidgetTarget.Space) {
+            val page = prefs.spacePages().firstOrNull { it.id == target.spaceId }
+            val cols = page?.gridCols ?: SpacePageConfig.DEFAULT_GRID_COLS
+            val rows = page?.gridRows ?: SpacePageConfig.DEFAULT_GRID_ROWS
+            widgetHostManager.defaultGridSpan(provider, cols, rows)
+        } else {
+            null
+        }
         if (widgetHostManager.requiresConfiguration(provider)) {
             pendingConfigureWidgetId = appWidgetId
             pendingConfigureItem = item
+            pendingConfigureTarget = target
+            pendingConfigureGridSpan = gridSpan
             if (!widgetHostManager.startConfigure(this, appWidgetId, REQUEST_CONFIGURE_WIDGET)) {
                 pendingConfigureWidgetId = -1
                 pendingConfigureItem = null
+                pendingConfigureTarget = WidgetTarget.Home
+                pendingConfigureGridSpan = null
                 widgetHostManager.deleteAppWidgetId(appWidgetId)
                 Toast.makeText(this, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
             }
         } else {
-            commitCustomWidget(item)
+            when (target) {
+                WidgetTarget.Home -> commitCustomWidget(item)
+                is WidgetTarget.Space -> {
+                    val (colsSpan, rowsSpan) = gridSpan ?: (2 to 2)
+                    commitSpaceWidget(target, item, colsSpan, rowsSpan)
+                }
+            }
         }
     }
 
@@ -932,6 +1379,376 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         rebuildLists()
         if (currentMode != SurfaceMode.HOME) {
             setMode(SurfaceMode.HOME, scrollToTop = true)
+        } else if (workspacePager.currentPageIndex != homePageIndex) {
+            workspacePager.scrollToPage(homePageIndex, smooth = true)
+        }
+    }
+
+    private fun activeSpacePageView(): SpacePageView? {
+        if (!::workspacePager.isInitialized) return null
+        val pageId = spacePageIdsInOrder.getOrNull(workspacePager.currentPageIndex) ?: return null
+        return spaceViews[pageId]
+    }
+
+    private fun rebuildWorkspacePages(focusSpaceId: String? = null) {
+        if (!::workspacePager.isInitialized) return
+        val stored = prefs.spacePages()
+        var pruned = false
+        val validPages = stored.map { page ->
+            val (kept, dropped) = page.items.partition { item ->
+                item !is SpaceItem.Widget || widgetHostManager.providerInfo(item.appWidgetId) != null
+            }
+            if (dropped.isNotEmpty()) {
+                pruned = true
+                dropped.filterIsInstance<SpaceItem.Widget>().forEach {
+                    widgetHostManager.deleteAppWidgetId(it.appWidgetId)
+                }
+                page.copy(items = kept)
+            } else {
+                page
+            }
+        }
+        if (pruned) {
+            prefs.setSpacePages(validPages)
+        }
+
+        val leftPages = validPages.filter { it.side == SpaceSide.LEFT }
+        val rightPages = validPages.filter { it.side == SpaceSide.RIGHT }
+        val activeIds = validPages.mapTo(HashSet()) { it.id }
+        spaceViews.keys.filterNot { it in activeIds }.forEach { spaceViews.remove(it) }
+
+        val prevCurrentKey = spacePageIdsInOrder.getOrNull(workspacePager.currentPageIndex)
+        val views = ArrayList<View>(validPages.size + 1)
+        val keys = ArrayList<String>(validPages.size + 1)
+
+        for (page in leftPages) {
+            views.add(obtainSpaceView(page))
+            keys.add(page.id)
+        }
+        val newHomeIdx = views.size
+        views.add(homePageContainer)
+        keys.add(HOME_PAGE_KEY)
+        for (page in rightPages) {
+            views.add(obtainSpaceView(page))
+            keys.add(page.id)
+        }
+
+        val stayIdx = when {
+            prevCurrentKey == null -> newHomeIdx
+            prevCurrentKey == HOME_PAGE_KEY -> newHomeIdx
+            else -> keys.indexOf(prevCurrentKey).takeIf { it >= 0 } ?: newHomeIdx
+        }
+
+        homePageIndex = newHomeIdx
+        spacePageIdsInOrder = keys
+        workspacePager.setPages(views, homeIndex = newHomeIdx, targetPageIndex = stayIdx)
+
+        if (focusSpaceId != null) {
+            val focusIdx = keys.indexOf(focusSpaceId)
+            if (focusIdx >= 0) {
+                workspacePager.post { workspacePager.scrollToPage(focusIdx, smooth = true) }
+            }
+        }
+    }
+
+    private fun obtainSpaceView(page: SpacePageConfig): SpacePageView {
+        val existing = spaceViews[page.id]
+        if (existing != null) {
+            existing.updateConfig(page)
+            return existing
+        }
+        return SpacePageView(
+            context = this,
+            config = page,
+            iconLoader = iconLoader,
+            widgetHostManager = widgetHostManager,
+            isDoubleTapLockEnabled = { prefs.doubleTapToLock() },
+            callbacks = spaceCallbacks,
+        ).apply {
+            updateInsets(topBarInset, bottomBarInset)
+            applyPalette(wallpaperTheme.palette)
+            applyAppTypeface(appTypefaceCache)
+            applyAppIconSizeDp(homeLayoutCache.iconSizeDp)
+            updateApps(allApps)
+            spaceViews[page.id] = this
+        }
+    }
+
+    private fun addSpace(side: SpaceSide) {
+        if (currentMode != SurfaceMode.HOME || (::searchOverlay.isInitialized && searchOverlay.isOpen)) {
+            setMode(SurfaceMode.HOME, scrollToTop = true)
+        }
+        val page = prefs.addSpacePage(side)
+        rebuildWorkspacePages(focusSpaceId = page.id)
+    }
+
+    private fun openSpaceMenu(spaceId: String, tapXFrac: Float, tapYFrac: Float) {
+        openWorkspaceOverview(
+            focusKey = spaceId,
+            tapOrigin = Triple(spaceId, tapXFrac, tapYFrac),
+        )
+    }
+
+    private fun openSpaceItemMenu(spaceId: String, item: SpaceItem) {
+        val title = when (item) {
+            is SpaceItem.AppIcon -> appsByKey[item.appKey]?.label ?: item.appKey
+            is SpaceItem.Widget -> item.label.ifBlank { getString(R.string.widget_menu_item_title) }
+        }
+        widgetMenu.showForSpaceItem(spaceId, item, title, wallpaperTheme.palette)
+    }
+
+    private fun openAppPicker(spaceId: String, tapXFrac: Float, tapYFrac: Float) {
+        activeSpacePageView()?.exitEditMode(commit = true)
+        pendingAppTarget = Triple(spaceId, tapXFrac, tapYFrac)
+        val visibleApps = allApps.filter { it.key !in prefs.hidden() }
+        appPickerSheet.open(visibleApps, wallpaperTheme.palette)
+    }
+
+    private fun handleAppSelectedForSpace(app: AppRepository.InstalledApp) {
+        val target = pendingAppTarget
+        pendingAppTarget = null
+        appPickerSheet.dismiss()
+        if (target == null) return
+        val (spaceId, tapXFrac, tapYFrac) = target
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+
+        val cols = page.gridCols
+        val rows = page.gridRows
+        val wFrac = 1f / cols.toFloat()
+        val hFrac = 1f / rows.toFloat()
+        val rect = if (page.placementMode == PlacementMode.SNAP_GRID) {
+            val targetCol = (tapXFrac * cols).toInt().coerceIn(0, cols - 1)
+            val targetRow = (tapYFrac * rows).toInt().coerceIn(0, rows - 1)
+            val (col, row) = SpacePageConfig.findNearestOpenCell(
+                targetCol = targetCol,
+                targetRow = targetRow,
+                spanCols = 1,
+                spanRows = 1,
+                cols = cols,
+                rows = rows,
+                occupiedItems = page.items,
+            )
+            android.graphics.RectF(
+                col / cols.toFloat(),
+                row / rows.toFloat(),
+                (col + 1) / cols.toFloat(),
+                (row + 1) / rows.toFloat(),
+            )
+        } else {
+            SpacePageConfig.clampFreeformRect(
+                xFrac = tapXFrac - wFrac / 2f,
+                yFrac = tapYFrac - hFrac / 2f,
+                wFrac = wFrac,
+                hFrac = hFrac,
+            )
+        }
+
+        val iconItem = SpaceItem.AppIcon(
+            id = "icon_${UUID.randomUUID().toString().take(8)}",
+            appKey = app.key,
+            xFrac = rect.left,
+            yFrac = rect.top,
+            wFrac = rect.width(),
+            hFrac = rect.height(),
+            showLabel = !prefs.hideFavoriteLabels(),
+        )
+        val updated = page.copy(items = page.items + iconItem)
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+    }
+
+    private fun commitSpaceWidget(
+        target: WidgetTarget.Space,
+        item: CustomWidgetItem,
+        spanCols: Int,
+        spanRows: Int,
+    ) {
+        val page = prefs.spacePages().firstOrNull { it.id == target.spaceId } ?: run {
+            widgetHostManager.deleteAppWidgetId(item.appWidgetId)
+            return
+        }
+        val cols = page.gridCols
+        val rows = page.gridRows
+        val rect = if (page.placementMode == PlacementMode.SNAP_GRID) {
+            val targetCol = (target.tapXFrac * cols - spanCols / 2f).roundToInt()
+            val targetRow = (target.tapYFrac * rows - spanRows / 2f).roundToInt()
+            val (col, row) = SpacePageConfig.findNearestOpenCell(
+                targetCol = targetCol,
+                targetRow = targetRow,
+                spanCols = spanCols,
+                spanRows = spanRows,
+                cols = cols,
+                rows = rows,
+                occupiedItems = page.items,
+            )
+            android.graphics.RectF(
+                col / cols.toFloat(),
+                row / rows.toFloat(),
+                (col + spanCols) / cols.toFloat(),
+                (row + spanRows) / rows.toFloat(),
+            )
+        } else {
+            val wFrac = (spanCols / cols.toFloat()).coerceIn(0.24f, 0.92f)
+            val hFrac = (spanRows / rows.toFloat()).coerceIn(0.14f, 0.72f)
+            SpacePageConfig.clampFreeformRect(
+                xFrac = target.tapXFrac - wFrac / 2f,
+                yFrac = target.tapYFrac - hFrac / 2f,
+                wFrac = wFrac,
+                hFrac = hFrac,
+            )
+        }
+
+        val spaceWidget = SpaceItem.Widget(
+            id = "widget_${item.appWidgetId}",
+            appWidgetId = item.appWidgetId,
+            providerPackage = item.providerPackage,
+            providerClass = item.providerClass,
+            label = item.label,
+            xFrac = rect.left,
+            yFrac = rect.top,
+            wFrac = rect.width(),
+            hFrac = rect.height(),
+        )
+        val updated = page.copy(items = page.items + spaceWidget)
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+    }
+
+    private fun updateSpaceItem(spaceId: String, updatedItem: SpaceItem) {
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+        val updated = page.copy(
+            items = page.items.map { if (it.id == updatedItem.id) updatedItem else it },
+        )
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+    }
+
+    private fun removeSpaceItem(spaceId: String, item: SpaceItem) {
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+        if (item is SpaceItem.Widget) {
+            widgetHostManager.deleteAppWidgetId(item.appWidgetId)
+        }
+        val updated = page.copy(items = page.items.filterNot { it.id == item.id })
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+    }
+
+    private fun toggleSpacePlacementMode(spaceId: String) {
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+        val nextMode = if (page.placementMode == PlacementMode.SNAP_GRID) {
+            PlacementMode.FREEFORM
+        } else {
+            PlacementMode.SNAP_GRID
+        }
+        val snappedItems = if (nextMode == PlacementMode.SNAP_GRID) {
+            page.items.map { item ->
+                val rect = SpacePageConfig.snapRect(
+                    item.xFrac,
+                    item.yFrac,
+                    item.wFrac,
+                    item.hFrac,
+                    page.gridCols,
+                    page.gridRows,
+                )
+                item.withBounds(rect.left, rect.top, rect.width(), rect.height())
+            }
+        } else {
+            page.items
+        }
+        val updated = page.copy(placementMode = nextMode, items = snappedItems)
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+    }
+
+    private fun openSpaceGridDialog(spaceId: String) {
+        if (isFinishing || isDestroyed) return
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+        trackDialog(
+            SpaceGridDialog.show(
+                context = this,
+                currentCols = page.gridCols,
+                currentRows = page.gridRows,
+                palette = wallpaperTheme.palette,
+                onDismiss = ::untrackDialog,
+            ) { cols, rows ->
+                applySpaceGridSize(spaceId, cols, rows)
+            },
+        )
+    }
+
+    private fun applySpaceGridSize(spaceId: String, cols: Int, rows: Int) {
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId } ?: return
+        val safeCols = cols.coerceIn(SpacePageConfig.MIN_GRID_COLS, SpacePageConfig.MAX_GRID_COLS)
+        val safeRows = rows.coerceIn(SpacePageConfig.MIN_GRID_ROWS, SpacePageConfig.MAX_GRID_ROWS)
+        val snappedItems = page.items.map { item ->
+            val rect = SpacePageConfig.snapRect(
+                item.xFrac,
+                item.yFrac,
+                item.wFrac,
+                item.hFrac,
+                safeCols,
+                safeRows,
+            )
+            item.withBounds(rect.left, rect.top, rect.width(), rect.height())
+        }
+        val updated = page.copy(gridCols = safeCols, gridRows = safeRows, items = snappedItems)
+        prefs.updateSpacePage(updated)
+        spaceViews[page.id]?.updateConfig(updated)
+        refreshOverviewIfOpen(focusKey = page.id)
+    }
+
+    private fun removeSpace(spaceId: String) {
+        val page = prefs.spacePages().firstOrNull { it.id == spaceId }
+        page?.items?.filterIsInstance<SpaceItem.Widget>()?.forEach {
+            widgetHostManager.deleteAppWidgetId(it.appWidgetId)
+        }
+        prefs.removeSpacePage(spaceId)
+        spaceViews.remove(spaceId)
+        rebuildWorkspacePages()
+    }
+
+    private fun toggleSpaceItemLabel(spaceId: String, item: SpaceItem.AppIcon) {
+        updateSpaceItem(spaceId, item.copy(showLabel = !item.showLabel))
+    }
+
+    private fun openAppInfoByKey(appKey: String) {
+        val pkg = appsByKey[appKey]?.component?.packageName
+            ?: appKey.removePrefix("a:").substringBefore('/').takeIf { it.isNotBlank() }
+            ?: return
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$pkg"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }
+    }
+
+    private val spaceCallbacks = object : SpacePageView.Callbacks {
+        override fun onEmptySpaceLongPress(spaceId: String, tapXFrac: Float, tapYFrac: Float) {
+            openSpaceMenu(spaceId, tapXFrac, tapYFrac)
+        }
+
+        override fun onSpaceItemLongPress(spaceId: String, item: SpaceItem) {
+            openSpaceItemMenu(spaceId, item)
+        }
+
+        override fun onItemUpdated(spaceId: String, item: SpaceItem) {
+            updateSpaceItem(spaceId, item)
+        }
+
+        override fun onRemoveItem(spaceId: String, item: SpaceItem) {
+            removeSpaceItem(spaceId, item)
+        }
+
+        override fun onTogglePlacementMode(spaceId: String) {
+            toggleSpacePlacementMode(spaceId)
+        }
+
+        override fun onAppClick(app: AppRepository.InstalledApp, source: View) {
+            launchApp(app, source)
+        }
+
+        override fun onDoubleTapEmptySpace() {
+            lockScreen()
         }
     }
 
@@ -962,7 +1779,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openMoveWidget() {
-        if (currentMode != SurfaceMode.HOME) {
+        if (currentMode != SurfaceMode.HOME || (::searchOverlay.isInitialized && searchOverlay.isOpen)) {
             setMode(SurfaceMode.HOME, scrollToTop = true)
         } else {
             layoutManager.scrollToPositionWithOffset(0, 0)
@@ -1013,21 +1830,26 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             homeLayoutCache = config.sanitized()
             prefs.setHomeLayout(homeLayoutCache)
             applyListPadding()
-            homeAdapter.notifyDataSetChanged()
+            refreshAppIconSizes()
             list.post { repositionMoveHandles() }
         }
+
+        override fun onOpenClockStyle() = openClockStyle()
+
+        override fun onOpenAppFont() = openAppFont()
 
         override fun onResetAll() {
             homeLayoutCache = HomeLayoutConfig()
             prefs.setHomeLayout(homeLayoutCache)
             applyListPadding()
-            homeAdapter.notifyDataSetChanged()
+            refreshAppIconSizes()
             list.post { repositionMoveHandles() }
         }
 
         override fun onDismissed() {
             prefs.setHomeLayout(homeLayoutCache)
             homeAdapter.notifyDataSetChanged()
+            wave.hideImmediately()
         }
     }
 
@@ -1068,14 +1890,40 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             }
         }
 
+        override fun onChangeWallpaper() {
+            settingsSheet.dismiss()
+            openWallpaperPicker()
+        }
+
         override fun onOpenMoveWidget() {
             settingsSheet.dismiss()
             openMoveWidget()
         }
 
+        override fun onOpenClockStyle() {
+            settingsSheet.dismiss()
+            openClockStyle()
+        }
+
+        override fun onOpenAppFont() {
+            settingsSheet.dismiss()
+            openAppFont()
+        }
+
+        override fun onIconSizeChanged(sizeDp: Int) {
+            homeLayoutCache = homeLayoutCache.copy(iconSizeDp = sizeDp).sanitized()
+            prefs.setHomeLayout(homeLayoutCache)
+            refreshAppIconSizes()
+        }
+
         override fun onOpenAddWidget() {
             settingsSheet.dismiss()
-            openWidgetPicker()
+            openWidgetPicker(WidgetTarget.Home)
+        }
+
+        override fun onAddSpace(side: SpaceSide) {
+            settingsSheet.dismiss()
+            addSpace(side)
         }
 
         override fun onToggleHideFavoriteLabels(hide: Boolean) {
@@ -1135,11 +1983,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             refreshSettingsSheet()
         }
 
-        override fun onToggleSwipeUpSearch(enabled: Boolean) {
-            prefs.setSwipeUpSearch(enabled)
-            refreshSettingsSheet()
-        }
-
         override fun onOpenAccessibilitySettings() {
             openAccessibilitySettings()
         }
@@ -1163,15 +2006,123 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
         override fun onResetDefaults() {
             prefs.customWidgets().forEach { widgetHostManager.deleteAppWidgetId(it.appWidgetId) }
+            prefs.spacePages().forEach { page ->
+                page.items.filterIsInstance<SpaceItem.Widget>().forEach {
+                    widgetHostManager.deleteAppWidgetId(it.appWidgetId)
+                }
+            }
+            spaceViews.clear()
             prefs.reset(defaultFavoriteKeys(allApps, packageName))
             homeLayoutCache = HomeLayoutConfig()
             applyListPadding()
+            refreshTypography()
+            refreshAppIconSizes()
             weatherRepository.clearCache()
             if (prefs.showWeather()) weatherRepository.refreshIfStale()
             if (prefs.showMediaPlayer()) mediaRepository.start()
             rebuildLists()
             searchOverlay.updateApps(allApps, customLabelsCache)
             refreshSettingsSheet()
+        }
+
+        override fun onDismissed() = Unit
+    }
+
+    private fun refreshTypography() {
+        clockTypefaceCache = LauncherFonts.resolve(this, prefs.clockFontId())
+        appTypefaceCache = LauncherFonts.resolve(this, prefs.appFontId())
+        if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
+        spaceViews.values.forEach { it.applyAppTypeface(appTypefaceCache) }
+        if (::searchOverlay.isInitialized) searchOverlay.applyAppTypeface(appTypefaceCache)
+        if (::appPickerSheet.isInitialized) appPickerSheet.applyAppTypeface(appTypefaceCache)
+    }
+
+    private fun refreshAppIconSizes() {
+        val sizeDp = homeLayoutCache.iconSizeDp
+        if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
+        spaceViews.values.forEach { it.applyAppIconSizeDp(sizeDp) }
+        if (::searchOverlay.isInitialized) searchOverlay.applyAppIconSizeDp(sizeDp)
+    }
+
+    private fun openClockStyle() {
+        val is24 = prefs.clock24Hour() ?: android.text.format.DateFormat.is24HourFormat(this)
+        val snap = weatherRepository.weather.value ?: prefs.cachedWeather()
+        val tempText = if (snap != null) {
+            WeatherRepository.formatTemp(snap.tempC, prefs.useFahrenheit())
+        } else {
+            WeatherRepository.formatTemp(24.0, prefs.useFahrenheit())
+        }
+        styleFontSheet.openClockStyle(
+            currentFontId = prefs.clockFontId(),
+            currentStyle = homeLayoutCache.clockStyle,
+            current24Hour = is24,
+            currentSizeDp = homeLayoutCache.clockTextDp,
+            showWeather = prefs.showWeather(),
+            weatherCode = snap?.weatherCode ?: 2,
+            weatherIsDay = snap?.isDay ?: true,
+            weatherTempText = tempText,
+            palette = wallpaperTheme.palette,
+        )
+    }
+
+    private fun openAppFont() {
+        val favs = prefs.favorites().mapNotNull { appsByKey[it] }
+        val samples = if (favs.isNotEmpty()) favs else allApps
+        styleFontSheet.openAppFont(
+            currentFontId = prefs.appFontId(),
+            sampleApps = samples,
+            currentIconSizeDp = homeLayoutCache.iconSizeDp,
+            palette = wallpaperTheme.palette,
+        )
+    }
+
+    private val styleFontCallbacks = object : StyleFontSheetView.Callbacks {
+        override fun onClockFontSelected(fontId: String) {
+            prefs.setClockFontId(fontId)
+            refreshTypography()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onClockStyleChanged(style: ClockStyle) {
+            homeLayoutCache = homeLayoutCache.copy(clockStyle = style).sanitized()
+            prefs.setHomeLayout(homeLayoutCache)
+            homeAdapter.notifyDataSetChanged()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onClock24HourChanged(use24Hour: Boolean) {
+            prefs.setClock24Hour(use24Hour)
+            homeAdapter.refreshClock()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onClockSizeChanged(sizeDp: Float) {
+            homeLayoutCache = homeLayoutCache.copy(clockTextDp = sizeDp).sanitized()
+            prefs.setHomeLayout(homeLayoutCache)
+            homeAdapter.notifyDataSetChanged()
+        }
+
+        override fun onResetClockStyle() {
+            prefs.setClockFontId(LauncherFonts.DEFAULT_FONT_ID)
+            homeLayoutCache = homeLayoutCache.copy(
+                clockStyle = ClockStyle.INLINE,
+                clockTextDp = HomeLayoutConfig.DEFAULT_CLOCK_TEXT_DP,
+            ).sanitized()
+            prefs.setHomeLayout(homeLayoutCache)
+            refreshTypography()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onAppFontSelected(fontId: String) {
+            prefs.setAppFontId(fontId)
+            refreshTypography()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onResetAppFont() {
+            prefs.setAppFontId(LauncherFonts.DEFAULT_FONT_ID)
+            refreshTypography()
+            if (settingsSheet.isOpen) refreshSettingsSheet()
         }
 
         override fun onDismissed() = Unit
@@ -1192,6 +2143,43 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
     }
 
+    private fun openCalendar() {
+        val calendarTimeUri = CalendarContract.CONTENT_URI.buildUpon()
+            .appendPath("time")
+            .appendPath(System.currentTimeMillis().toString())
+            .build()
+        val viewCalendar = Intent(Intent.ACTION_VIEW, calendarTimeUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { startActivity(viewCalendar); true }.getOrDefault(false)) return
+
+        val categoryCalendar = Intent.makeMainSelectorActivity(
+            Intent.ACTION_MAIN,
+            Intent.CATEGORY_APP_CALENDAR,
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { startActivity(categoryCalendar); true }.getOrDefault(false)) return
+
+        val calendarApp = allApps.firstOrNull {
+            it.component.packageName.contains("calendar", ignoreCase = true) ||
+                it.label.equals("Calendar", ignoreCase = true)
+        }
+        if (calendarApp != null) repository.launch(calendarApp, null, null)
+    }
+
+    private fun openWallpaperPicker() {
+        val intent = Intent(Intent.ACTION_SET_WALLPAPER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            runCatching {
+                startActivity(
+                    Intent.createChooser(intent, getString(R.string.action_change_wallpaper))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
     private fun launchApp(app: AppRepository.InstalledApp, source: View) {
         val width = source.width.coerceAtLeast(1)
         val height = source.height.coerceAtLeast(1)
@@ -1206,5 +2194,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     private companion object {
         const val REQUEST_CONFIGURE_WIDGET = 4102
+        const val HOME_PAGE_KEY = "__niagara_home__"
     }
 }

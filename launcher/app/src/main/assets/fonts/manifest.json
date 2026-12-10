@@ -1,0 +1,450 @@
+[
+    {
+        "id":  "archia-regular.ttf",
+        "name":  "Archia"
+    },
+    {
+        "id":  "absans-regular.otf",
+        "name":  "Absans"
+    },
+    {
+        "id":  "alfold-regular.otf",
+        "name":  "Alfold"
+    },
+    {
+        "id":  "argestadisplay-regular.ttf",
+        "name":  "Argesta Display"
+    },
+    {
+        "id":  "arlen-regular.otf",
+        "name":  "Arlen"
+    },
+    {
+        "id":  "bardamu-normal.otf",
+        "name":  "Bardamu"
+    },
+    {
+        "id":  "bigilla.otf",
+        "name":  "Bigilla"
+    },
+    {
+        "id":  "black-heat.ttf",
+        "name":  "Black Heat"
+    },
+    {
+        "id":  "blacksansapro-thin.otf",
+        "name":  "Black Sansa Thin"
+    },
+    {
+        "id":  "booster.ttf",
+        "name":  "Booster Vintage"
+    },
+    {
+        "id":  "boorsok.ttf",
+        "name":  "Borsok"
+    },
+    {
+        "id":  "calama_new.ttf",
+        "name":  "Calama"
+    },
+    {
+        "id":  "calfine.otf",
+        "name":  "Calfine"
+    },
+    {
+        "id":  "casta-thin.otf",
+        "name":  "Casta Display"
+    },
+    {
+        "id":  "chillax-regular.ttf",
+        "name":  "Chillax"
+    },
+    {
+        "id":  "cigra.ttf",
+        "name":  "Cigra"
+    },
+    {
+        "id":  "clashdisplay-regular.ttf",
+        "name":  "Clash Display"
+    },
+    {
+        "id":  "colus-regular.ttf",
+        "name":  "Colus"
+    },
+    {
+        "id":  "comic_cat.otf",
+        "name":  "Comic Cat"
+    },
+    {
+        "id":  "cotta.otf",
+        "name":  "Cotta"
+    },
+    {
+        "id":  "dirtyline-36daysoftype-2022.ttf",
+        "name":  "Dirtyline 36Daysoftype 2022"
+    },
+    {
+        "id":  "dx-aiter.otf",
+        "name":  "Dx Aiter"
+    },
+    {
+        "id":  "dxburst-regular.otf",
+        "name":  "Dx Burst"
+    },
+    {
+        "id":  "dxdynamix-bold.otf",
+        "name":  "Dx Dynamix"
+    },
+    {
+        "id":  "dxgaster-thin.otf",
+        "name":  "Dx Gaster"
+    },
+    {
+        "id":  "dxgrafik-semibold.otf",
+        "name":  "Dx Grafik"
+    },
+    {
+        "id":  "dxkord-inktrapcompressed.otf",
+        "name":  "Dx Kord"
+    },
+    {
+        "id":  "dxlactosvol02-medium.otf",
+        "name":  "Dx Lactos"
+    },
+    {
+        "id":  "dxnacky-light.otf",
+        "name":  "Dx Nacky"
+    },
+    {
+        "id":  "dxneuegrid-medium.otf",
+        "name":  "Dx Neuegrid"
+    },
+    {
+        "id":  "dxoverun-semislant.otf",
+        "name":  "Dx Overun"
+    },
+    {
+        "id":  "dxplayhigh-expanded.otf",
+        "name":  "Dx Playhigh"
+    },
+    {
+        "id":  "dxrigraf-semibold.otf",
+        "name":  "Dx Rigraf"
+    },
+    {
+        "id":  "dxruiga-semibold.otf",
+        "name":  "Dx Ruiga"
+    },
+    {
+        "id":  "dxsitrus-expanded.otf",
+        "name":  "DX Sitrus"
+    },
+    {
+        "id":  "dxwideground-regular.otf",
+        "name":  "Dx Wideground"
+    },
+    {
+        "id":  "elanor-extlt.otf",
+        "name":  "Elanor"
+    },
+    {
+        "id":  "eskool-regular.ttf",
+        "name":  "Eskool"
+    },
+    {
+        "id":  "finland-rounded-thin.otf",
+        "name":  "Finland"
+    },
+    {
+        "id":  "flaviotte.ttf",
+        "name":  "Flaviotte"
+    },
+    {
+        "id":  "fornire-light.otf",
+        "name":  "Fornire Light"
+    },
+    {
+        "id":  "gavency-condensed.otf",
+        "name":  "Gavency Condensed"
+    },
+    {
+        "id":  "geist-regular.ttf",
+        "name":  "Geist"
+    },
+    {
+        "id":  "geistmono-regular.ttf",
+        "name":  "Geist Mono"
+    },
+    {
+        "id":  "geistserif-regular.ttf",
+        "name":  "Geist Serif"
+    },
+    {
+        "id":  "gelatic-01.otf",
+        "name":  "Gelatic"
+    },
+    {
+        "id":  "greisen-regular.otf",
+        "name":  "Greisen"
+    },
+    {
+        "id":  "harmond-extbditaexp.otf",
+        "name":  "Harmond"
+    },
+    {
+        "id":  "harmony.otf",
+        "name":  "Harmony"
+    },
+    {
+        "id":  "heming-variable.ttf",
+        "name":  "Heming"
+    },
+    {
+        "id":  "hoodson.ttf",
+        "name":  "Hoodson"
+    },
+    {
+        "id":  "humane-regular.ttf",
+        "name":  "Humane"
+    },
+    {
+        "id":  "humblle-rought-caps.ttf",
+        "name":  "Humblle Rought"
+    },
+    {
+        "id":  "hypebeast.ttf",
+        "name":  "Hypebeast Script"
+    },
+    {
+        "id":  "joutersans-regular.otf",
+        "name":  "Jouter Sans"
+    },
+    {
+        "id":  "kalmansk-regular.otf",
+        "name":  "Kalmansk"
+    },
+    {
+        "id":  "lader-regular.otf",
+        "name":  "Lader"
+    },
+    {
+        "id":  "lingkawi-south.ttf",
+        "name":  "Lingkawi South"
+    },
+    {
+        "id":  "made-saonara-2.otf",
+        "name":  "MADE SAONARA"
+    },
+    {
+        "id":  "maghfirea.ttf",
+        "name":  "Maghfirea"
+    },
+    {
+        "id":  "magtis-extrabold.otf",
+        "name":  "Magtis"
+    },
+    {
+        "id":  "matao.otf",
+        "name":  "Mataö"
+    },
+    {
+        "id":  "mesheddisplay-regular.ttf",
+        "name":  "Meshed Display"
+    },
+    {
+        "id":  "migha-regular.otf",
+        "name":  "Migha Display"
+    },
+    {
+        "id":  "milkywalky-regular.ttf",
+        "name":  "Milky Walky"
+    },
+    {
+        "id":  "moniqa-mediumdisplay.ttf",
+        "name":  "Moniqa"
+    },
+    {
+        "id":  "morganite-book.ttf",
+        "name":  "Morganite"
+    },
+    {
+        "id":  "neptern-harbour.ttf",
+        "name":  "Neptern Harbour"
+    },
+    {
+        "id":  "neuemetanamono-light.otf",
+        "name":  "Neue Metana Mono"
+    },
+    {
+        "id":  "newake-font.otf",
+        "name":  "Newake"
+    },
+    {
+        "id":  "nimitz-clean.ttf",
+        "name":  "Nimitz"
+    },
+    {
+        "id":  "noadsans-extra.otf",
+        "name":  "Noad Sans"
+    },
+    {
+        "id":  "nohemi-regular.ttf",
+        "name":  "Nohemi"
+    },
+    {
+        "id":  "offbit-regular.ttf",
+        "name":  "OffBit"
+    },
+    {
+        "id":  "oktah-regular.otf",
+        "name":  "Oktah"
+    },
+    {
+        "id":  "oktahneue-regular.otf",
+        "name":  "Oktah Neue"
+    },
+    {
+        "id":  "oktahround-regular.otf",
+        "name":  "Oktah Round"
+    },
+    {
+        "id":  "porteneue-regular.otf",
+        "name":  "Porte Neue"
+    },
+    {
+        "id":  "projekt-blackbird-v2.otf",
+        "name":  "Projekt Blackbird"
+    },
+    {
+        "id":  "pulchella.otf",
+        "name":  "Pulchella"
+    },
+    {
+        "id":  "ramona-bold.ttf",
+        "name":  "Ramona"
+    },
+    {
+        "id":  "readone.ttf",
+        "name":  "Readone Playfull"
+    },
+    {
+        "id":  "rebeqa-regular.ttf",
+        "name":  "Rebeqa"
+    },
+    {
+        "id":  "refrankt-regular.otf",
+        "name":  "Refrankt"
+    },
+    {
+        "id":  "rencong-typeface.ttf",
+        "name":  "Rencong"
+    },
+    {
+        "id":  "resistdisplay-regular.otf",
+        "name":  "Resist Display"
+    },
+    {
+        "id":  "resistmono-regular.otf",
+        "name":  "Resist Mono"
+    },
+    {
+        "id":  "resisttext-regular.otf",
+        "name":  "Resist Text"
+    },
+    {
+        "id":  "rothek-regular.otf",
+        "name":  "Rothek"
+    },
+    {
+        "id":  "rothekstencil-regular.otf",
+        "name":  "Rothek Stencil"
+    },
+    {
+        "id":  "seulanga-typeface.otf",
+        "name":  "Seulanga"
+    },
+    {
+        "id":  "shanders.ttf",
+        "name":  "Shanders"
+    },
+    {
+        "id":  "shrimp.ttf",
+        "name":  "Shrimp"
+    },
+    {
+        "id":  "sk-modernist-regular.otf",
+        "name":  "SK Modernist"
+    },
+    {
+        "id":  "sonderregular.otf",
+        "name":  "Sonder Regular"
+    },
+    {
+        "id":  "stone-board.otf",
+        "name":  "Stone Board"
+    },
+    {
+        "id":  "strekka-regular.otf",
+        "name":  "Strekka"
+    },
+    {
+        "id":  "strekkamono-regular.otf",
+        "name":  "Strekka Mono"
+    },
+    {
+        "id":  "subjectivity-regular.otf",
+        "name":  "Subjectivity"
+    },
+    {
+        "id":  "thunder-mediumlc.ttf",
+        "name":  "Thunder"
+    },
+    {
+        "id":  "tradesmithregular.otf",
+        "name":  "Tradesmith"
+    },
+    {
+        "id":  "tribes-regular.ttf",
+        "name":  "Tribes"
+    },
+    {
+        "id":  "understockregular.otf",
+        "name":  "Understock"
+    },
+    {
+        "id":  "unique-regular.ttf",
+        "name":  "Unique"
+    },
+    {
+        "id":  "varentgrotesk-bold.otf",
+        "name":  "Varent Grotesk"
+    },
+    {
+        "id":  "vercetti-regular.ttf",
+        "name":  "Vercetti"
+    },
+    {
+        "id":  "voklea.ttf",
+        "name":  "Voklea"
+    },
+    {
+        "id":  "wagon-bold.otf",
+        "name":  "Wagon"
+    },
+    {
+        "id":  "westfalia-regular.otf",
+        "name":  "Westfalia"
+    },
+    {
+        "id":  "wild-world.otf",
+        "name":  "Wild World"
+    },
+    {
+        "id":  "yeager-regular.otf",
+        "name":  "Yeager"
+    },
+    {
+        "id":  "zailander.otf",
+        "name":  "Zailander"
+    }
+]

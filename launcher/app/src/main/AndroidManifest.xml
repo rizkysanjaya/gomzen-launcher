@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!--
+  Header Doc:
+  - Purpose: Declares launcher permissions, HomeActivity HOME/LAUNCHER entry, and notification/accessibility services.
+  - Used by: Android system package manager, launcher HOME intent, MediaNotificationListener, LauncherAccessibilityService.
+  - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, res/values/themes.xml, res/xml/accessibility_gesture_service.xml.
+  - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService.
+  - Side effects: Requests system launcher/widget/wallpaper/location permissions and registers system-bound services.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- launcher basics: enumerate and launch every app -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -11,7 +22,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- hosting widgets. signature-level: the user grants it through the bind flow -->
-    <uses-permission android:name="android.permission.BIND_APPWIDGET" />
+    <uses-permission
+        android:name="android.permission.BIND_APPWIDGET"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".LauncherApp"

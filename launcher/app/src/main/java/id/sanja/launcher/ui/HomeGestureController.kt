@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Handles optional Home screen gestures (double-tap empty space to lock, pull-down Status Bar, pull-up Search).
+ * - Purpose: Handles optional Home screen gestures (double-tap empty space to lock and raw-coordinate pull-down Status Bar).
  * - Used by: HomeActivity (attached to RecyclerView dispatchTouchEvent).
  * - Dependencies: Tokens, PullConfirmIndicatorView, ViewConfiguration, HapticFeedbackConstants, RecyclerView.
  * - Public entries: HomeGestureController (onDispatchTouchEvent, cancelPending).
- * - Side effects: Translates Home list during pulls, updates PullConfirmIndicatorView progress, triggers LONG_PRESS/CLOCK_TICK haptics, invokes gesture callbacks.
+ * - Side effects: Translates Home list during pull-down, requests parent disallow-intercept during pull, updates PullConfirmIndicatorView progress, triggers haptics, and invokes gesture callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -23,19 +23,16 @@ class HomeGestureController(
     private val isHomeMode: () -> Boolean,
     private val isDoubleTapLockEnabled: () -> Boolean,
     private val isSwipeDownStatusBarEnabled: () -> Boolean,
-    private val isSwipeUpSearchEnabled: () -> Boolean,
     private val onPullProgress: (PullConfirmIndicatorView.PullAction, Float, Boolean) -> Unit,
     private val onPullEnd: (Boolean) -> Unit,
     private val onDoubleTapEmptySpace: () -> Unit,
     private val onSwipeDownStatusBar: () -> Unit,
-    private val onSwipeUpSearch: () -> Unit,
 ) {
 
     private enum class Mode {
         NONE,
         PENDING,
         PULL_DOWN,
-        PULL_UP,
         PASS_THROUGH,
     }
 
@@ -51,22 +48,26 @@ class HomeGestureController(
     private val maxListShiftPx = Tokens.PULL_CONFIRM_MAX_LIST_SHIFT_DP * density
 
     private var mode = Mode.NONE
-    private var downX = 0f
-    private var downY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
     private var downTime = 0L
     private var downOnEmptySpace = false
+    private var downAtListTop = false
     private var pullArmed = false
 
     private var lastTapUpTime = 0L
-    private var lastTapX = 0f
-    private var lastTapY = 0f
+    private var lastTapRawX = 0f
+    private var lastTapRawY = 0f
 
     fun cancelPending(list: RecyclerView?) {
-        if (mode == Mode.PULL_DOWN || mode == Mode.PULL_UP) {
+        if (mode == Mode.PULL_DOWN) {
+            list?.parent?.requestDisallowInterceptTouchEvent(false)
+            list?.animate()?.cancel()
             list?.animate()?.translationY(0f)?.setDuration(120L)?.start()
             onPullEnd(false)
         }
         pullArmed = false
+        downAtListTop = false
         lastTapUpTime = 0L
         mode = Mode.NONE
     }
@@ -80,9 +81,10 @@ class HomeGestureController(
             MotionEvent.ACTION_DOWN -> {
                 pullArmed = false
                 mode = Mode.PENDING
-                downX = ev.x
-                downY = ev.y
+                downRawX = ev.rawX
+                downRawY = ev.rawY
                 downTime = ev.eventTime
+                downAtListTop = !list.canScrollVertically(-1)
                 downOnEmptySpace = isHomeMode() && isEmptySpaceTouch(list, ev.x, ev.y)
 
                 val handled = superDispatch(ev)
@@ -91,8 +93,10 @@ class HomeGestureController(
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 lastTapUpTime = 0L
-                if (mode == Mode.PULL_DOWN || mode == Mode.PULL_UP) {
+                if (mode == Mode.PULL_DOWN) {
                     pullArmed = false
+                    list.parent?.requestDisallowInterceptTouchEvent(false)
+                    list.animate().cancel()
                     list.animate().translationY(0f).setDuration(140L).start()
                     onPullEnd(false)
                 }
@@ -100,34 +104,24 @@ class HomeGestureController(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                val dx = ev.x - downX
-                val dy = ev.y - downY
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
 
                 if (mode == Mode.PENDING) {
                     when {
                         isHomeMode() &&
                             isSwipeDownStatusBarEnabled() &&
+                            downAtListTop &&
                             !list.canScrollVertically(-1) &&
                             dy > touchSlop &&
                             dy > abs(dx) * 1.3f -> {
                             mode = Mode.PULL_DOWN
                             pullArmed = false
                             lastTapUpTime = 0L
+                            list.animate().cancel()
+                            list.parent?.requestDisallowInterceptTouchEvent(true)
                             cancelChildren(ev, superDispatch)
                             updatePullVisual(list, PullConfirmIndicatorView.PullAction.STATUS_BAR, dy)
-                            return true
-                        }
-
-                        isHomeMode() &&
-                            isSwipeUpSearchEnabled() &&
-                            (downOnEmptySpace || !list.canScrollVertically(1)) &&
-                            dy < -touchSlop &&
-                            (-dy) > abs(dx) * 1.3f -> {
-                            mode = Mode.PULL_UP
-                            pullArmed = false
-                            lastTapUpTime = 0L
-                            cancelChildren(ev, superDispatch)
-                            updatePullVisual(list, PullConfirmIndicatorView.PullAction.SEARCH, -dy)
                             return true
                         }
 
@@ -138,46 +132,35 @@ class HomeGestureController(
                     }
                 }
 
-                when (mode) {
-                    Mode.PULL_DOWN -> {
-                        updatePullVisual(list, PullConfirmIndicatorView.PullAction.STATUS_BAR, dy)
-                        return true
-                    }
-
-                    Mode.PULL_UP -> {
-                        updatePullVisual(list, PullConfirmIndicatorView.PullAction.SEARCH, -dy)
-                        return true
-                    }
-
-                    else -> Unit
+                if (mode == Mode.PULL_DOWN) {
+                    updatePullVisual(list, PullConfirmIndicatorView.PullAction.STATUS_BAR, dy)
+                    return true
                 }
             }
 
             MotionEvent.ACTION_UP -> {
                 when (mode) {
-                    Mode.PULL_DOWN, Mode.PULL_UP -> {
+                    Mode.PULL_DOWN -> {
                         val confirmed = pullArmed
-                        val finishedMode = mode
                         pullArmed = false
+                        downAtListTop = false
                         mode = Mode.NONE
+                        list.parent?.requestDisallowInterceptTouchEvent(false)
+                        list.animate().cancel()
                         list.animate().translationY(0f).setDuration(140L).start()
                         onPullEnd(confirmed)
                         if (confirmed) {
-                            if (finishedMode == Mode.PULL_DOWN) {
-                                onSwipeDownStatusBar()
-                            } else {
-                                onSwipeUpSearch()
-                            }
+                            onSwipeDownStatusBar()
                         }
                         return true
                     }
 
                     Mode.PENDING -> {
                         val isShortTap = (ev.eventTime - downTime) < longPressTimeout &&
-                            hypot(ev.x - downX, ev.y - downY) <= touchSlop
+                            hypot(ev.rawX - downRawX, ev.rawY - downRawY) <= touchSlop
                         if (isHomeMode() && isDoubleTapLockEnabled() && downOnEmptySpace && isShortTap) {
                             val dt = ev.eventTime - lastTapUpTime
-                            val dist = hypot(ev.x - lastTapX, ev.y - lastTapY)
+                            val dist = hypot(ev.rawX - lastTapRawX, ev.rawY - lastTapRawY)
                             if (lastTapUpTime > 0L && dt in 0..doubleTapTimeout && dist <= doubleTapSlop) {
                                 lastTapUpTime = 0L
                                 mode = Mode.NONE
@@ -187,8 +170,8 @@ class HomeGestureController(
                                 return true
                             } else {
                                 lastTapUpTime = ev.eventTime
-                                lastTapX = ev.x
-                                lastTapY = ev.y
+                                lastTapRawX = ev.rawX
+                                lastTapRawY = ev.rawY
                             }
                         } else {
                             lastTapUpTime = 0L
@@ -203,11 +186,14 @@ class HomeGestureController(
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                if (mode == Mode.PULL_DOWN || mode == Mode.PULL_UP) {
+                if (mode == Mode.PULL_DOWN) {
                     pullArmed = false
+                    list.parent?.requestDisallowInterceptTouchEvent(false)
+                    list.animate().cancel()
                     list.animate().translationY(0f).setDuration(140L).start()
                     onPullEnd(false)
                 }
+                downAtListTop = false
                 lastTapUpTime = 0L
                 mode = Mode.NONE
             }
@@ -224,7 +210,7 @@ class HomeGestureController(
         val range = (triggerPx - touchSlop).coerceAtLeast(1f)
         val progress = (effective / range).coerceIn(0f, 1.35f)
         val shift = (effective * 0.18f).coerceAtMost(maxListShiftPx)
-        list.translationY = if (mode == Mode.PULL_DOWN) shift else -shift
+        list.translationY = shift
 
         if (!pullArmed && dist >= triggerPx) {
             pullArmed = true

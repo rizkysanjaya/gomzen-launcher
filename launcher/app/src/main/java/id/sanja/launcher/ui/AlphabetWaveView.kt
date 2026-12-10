@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style ergonomic right-edge alphabet wave with scroll-triggered fade-in/out, leftward cosine bulge, and floating handle pill.
+ * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled.
  * - Used by: HomeActivity.
  * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens.
- * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, onListScrollStateChanged, revealTemporarily, hideImmediately, callbacks).
- * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; schedules auto-hide Runnable; triggers CLOCK_TICK haptics.
+ * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, hideImmediately, callbacks).
+ * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; schedules auto-hide Runnable on release; requests parent disallow intercept while dragging; triggers CLOCK_TICK haptics.
  */
 package id.sanja.launcher.ui
 
@@ -47,7 +47,6 @@ class AlphabetWaveView @JvmOverloads constructor(
     private var palette: WallpaperTheme.Palette = WallpaperTheme.DARK_WALLPAPER
 
     private var isDragging = false
-    private var listScrolling = false
     private var activeIndex = -1
     private var touchY = 0f
 
@@ -59,7 +58,7 @@ class AlphabetWaveView @JvmOverloads constructor(
     private var waveAnimator: ValueAnimator? = null
 
     private val autoHideRunnable = Runnable {
-        if (!isDragging && !listScrolling) {
+        if (!isDragging) {
             animateVisibility(0f, Tokens.WAVE_FADE_OUT_MS)
         }
     }
@@ -69,7 +68,7 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
+        typeface = LauncherFonts.ui(context)
     }
 
     private val strokeIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -84,7 +83,7 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     private val handleGlyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.BOLD)
+        typeface = LauncherFonts.uiBold(context)
     }
 
     private val handleStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -112,34 +111,15 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     fun applyPalette(newPalette: WallpaperTheme.Palette) {
         palette = newPalette
-        handleGlyphPaint.color = if (newPalette.isDarkWallpaper) Tokens.TEXT_LIGHT else Tokens.TEXT_DARK
+        handleGlyphPaint.color = newPalette.ui.onSurface
         handleStrokePaint.color = handleGlyphPaint.color
         invalidate()
-    }
-
-    fun onListScrollStateChanged(scrolling: Boolean) {
-        listScrolling = scrolling
-        if (scrolling) {
-            removeCallbacks(autoHideRunnable)
-            animateVisibility(1f, Tokens.WAVE_FADE_IN_MS)
-        } else if (!isDragging) {
-            scheduleAutoHide()
-        }
-    }
-
-    fun revealTemporarily() {
-        removeCallbacks(autoHideRunnable)
-        animateVisibility(1f, Tokens.WAVE_FADE_IN_MS)
-        if (!isDragging && !listScrolling) {
-            scheduleAutoHide()
-        }
     }
 
     fun hideImmediately() {
         removeCallbacks(autoHideRunnable)
         fadeAnimator?.cancel()
         waveAnimator?.cancel()
-        listScrolling = false
         isDragging = false
         activeIndex = -1
         fadeTarget = 0f
@@ -150,7 +130,7 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     private fun scheduleAutoHide() {
         removeCallbacks(autoHideRunnable)
-        postDelayed(autoHideRunnable, Tokens.WAVE_AUTO_HIDE_DELAY_MS)
+        postDelayed(autoHideRunnable, RELEASE_HIDE_DELAY_MS)
     }
 
     private fun animateVisibility(target: Float, durationMs: Long) {
@@ -250,7 +230,7 @@ class AlphabetWaveView @JvmOverloads constructor(
             val handleCx = idleX - bulgePx * waveProgress - handleRadius - 16f * density
             val handleCy = touchY.coerceIn(band.startY, band.startY + band.totalHeight)
 
-            val surfaceBase = if (palette.isDarkWallpaper) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
+            val surfaceBase = palette.ui.surfaceElevated
             handleBgPaint.color = scaleAlpha(surfaceBase, handleFactor)
             handleBgPaint.setShadowLayer(4f * density, 0f, 2f * density, scaleAlpha(0x44000000, handleFactor))
             canvas.drawCircle(handleCx, handleCy, handleRadius, handleBgPaint)
@@ -285,8 +265,16 @@ class AlphabetWaveView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val touchStrip = Tokens.WAVE_TOUCH_STRIP_DP * density
-                if (event.x < width - touchStrip) return false
+                val band = computeBand()
+                val vPad = 20f * density
+                if (event.x < width - touchStrip ||
+                    event.y < band.startY - vPad ||
+                    event.y > band.startY + band.totalHeight + vPad
+                ) {
+                    return false
+                }
 
+                parent?.requestDisallowInterceptTouchEvent(true)
                 isDragging = true
                 touchY = event.y
                 removeCallbacks(autoHideRunnable)
@@ -307,6 +295,7 @@ class AlphabetWaveView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!isDragging) return false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 val selected = activeIndex.takeIf { it in entries.indices }?.let { entries[it] }
                 isDragging = false
                 activeIndex = -1
@@ -315,7 +304,7 @@ class AlphabetWaveView @JvmOverloads constructor(
                 if (event.actionMasked == MotionEvent.ACTION_UP && selected?.kind == WaveKind.SEARCH) {
                     hideImmediately()
                     onSelectSearch?.invoke()
-                } else if (!listScrolling) {
+                } else {
                     scheduleAutoHide()
                 }
                 performClick()
@@ -406,4 +395,8 @@ class AlphabetWaveView @JvmOverloads constructor(
         val step: Float,
         val totalHeight: Float,
     )
+
+    private companion object {
+        const val RELEASE_HIDE_DELAY_MS = 550L
+    }
 }

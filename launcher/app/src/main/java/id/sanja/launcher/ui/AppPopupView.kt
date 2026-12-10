@@ -1,27 +1,23 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style in-place app pop-up card showing app shortcuts and core actions (including favorite rename).
+ * - Purpose: Niagara-style tonal in-place app pop-up card showing app shortcuts and core actions with dismiss-safe click guards.
  * - Used by: HomeActivity (on long-press of any app row).
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
- * - Side effects: Animates card presentation; dispatches PopupAction callbacks to HomeActivity.
+ * - Side effects: Animates card presentation with emphasized curves; dispatches PopupAction callbacks to HomeActivity.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
 import android.content.pm.ShortcutInfo
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -57,15 +53,15 @@ class AppPopupView(
     private val rowsContainer: LinearLayout
     private var topInset = 0
     private var bottomInset = 0
+    private var isDismissing = false
 
     val isOpen: Boolean
-        get() = visibility == View.VISIBLE
+        get() = visibility == View.VISIBLE && !isDismissing
 
     init {
         visibility = View.GONE
         isClickable = true
         isFocusable = true
-        setBackgroundColor(Tokens.scrim(140))
         setOnClickListener { dismiss() }
 
         val scroll = ScrollView(context).apply {
@@ -75,9 +71,9 @@ class AppPopupView(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER,
             ).apply {
-                val maxW = context.dp(Tokens.POPUP_MAX_WIDTH_DP)
+                val maxW = context.dp(348)
                 val screenW = resources.displayMetrics.widthPixels
-                val hMargin = ((screenW - maxW) / 2).coerceAtLeast(context.dp(24))
+                val hMargin = ((screenW - maxW) / 2).coerceAtLeast(context.dp(22))
                 leftMargin = hMargin
                 rightMargin = hMargin
             }
@@ -86,8 +82,8 @@ class AppPopupView(
         card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            elevation = context.dpFloat(12)
-            setPadding(0, context.dp(10), 0, context.dp(10))
+            elevation = context.dpFloat(14)
+            setPadding(context.dp(8), context.dp(12), context.dp(8), context.dp(10))
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -123,25 +119,19 @@ class AppPopupView(
         shortcuts: List<ShortcutInfo>,
         shortcutIcons: List<Drawable?>,
         palette: WallpaperTheme.Palette,
+        appTypeface: Typeface = LauncherFonts.ui(context),
     ) {
-        val isDarkSurface = palette.isDarkWallpaper
-        val bgColor = if (isDarkSurface) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
-        val primary = if (isDarkSurface) Tokens.TEXT_LIGHT else Tokens.TEXT_DARK
-        val muted = if (isDarkSurface) Tokens.TEXT_LIGHT_MUTED else Tokens.TEXT_DARK_MUTED
-        val dividerColor = if (isDarkSurface) Tokens.SURFACE_DIVIDER_DARK else Tokens.SURFACE_DIVIDER_LIGHT
-
-        card.background = GradientDrawable().apply {
-            cornerRadius = context.dpFloat(Tokens.POPUP_CORNER_RADIUS_DP)
-            setColor(bgColor)
-        }
-
+        isDismissing = false
+        val ui = palette.ui
+        setBackgroundColor(ui.scrim)
+        card.background = NiagaraChrome.surfaceCardDrawable(ui, 26, context)
         rowsContainer.removeAllViews()
 
-        // Header row: icon + label + info quick button
+        // Header row: icon + title
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(20), context.dp(8), context.dp(12), context.dp(12))
+            setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(12))
         }
         val appIcon = ImageView(context).apply {
             setImageDrawable(iconLoader.iconFor(app))
@@ -151,42 +141,26 @@ class AppPopupView(
         val title = TextView(context).apply {
             text = displayLabel
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
+            typeface = appTypeface
+            setTextColor(ui.onSurface)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = context.dp(16)
-                marginEnd = context.dp(8)
-            }
-        }
-        val infoBtn = TextView(context).apply {
-            text = "\u24D8"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(muted)
-            gravity = Gravity.CENTER
-            contentDescription = context.getString(R.string.action_app_info)
-            background = cardRipple(isDarkSurface)
-            layoutParams = LinearLayout.LayoutParams(context.dp(44), context.dp(44))
-            setOnClickListener {
-                dismiss()
-                onAction(PopupAction.OpenAppInfo(app))
+                marginStart = context.dp(14)
             }
         }
         header.addView(appIcon)
         header.addView(title)
-        header.addView(infoBtn)
         rowsContainer.addView(header)
-        rowsContainer.addView(divider(dividerColor))
+        rowsContainer.addView(divider(ui.divider))
 
-        // App Shortcuts (when available)
         if (shortcuts.isNotEmpty()) {
             val sectionHeader = TextView(context).apply {
                 setText(R.string.popup_shortcuts_header)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-                setTextColor(muted)
-                setPadding(context.dp(20), context.dp(10), context.dp(20), context.dp(4))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(ui.accent)
+                setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(4))
             }
             rowsContainer.addView(sectionHeader)
 
@@ -194,23 +168,21 @@ class AppPopupView(
                 val iconDrawable = shortcutIcons.getOrNull(idx)
                 val label = shortcut.shortLabel?.toString() ?: shortcut.longLabel?.toString() ?: ""
                 rowsContainer.addView(
-                    buildShortcutRow(label, iconDrawable, primary, isDarkSurface) { rowView ->
+                    buildShortcutRow(label, iconDrawable, ui) { rowView ->
                         dismiss()
                         onAction(PopupAction.LaunchShortcut(shortcut, rowView))
                     },
                 )
             }
-            rowsContainer.addView(divider(dividerColor))
+            rowsContainer.addView(divider(ui.divider))
         }
 
-        // Core Niagara actions
         rowsContainer.addView(
-            buildActionRow(
-                symbol = if (isFavorite) "\u2605" else "\u2606",
+            actionRow(
+                icon = if (isFavorite) NiagaraIcons.Kind.STAR_FILLED else NiagaraIcons.Kind.STAR_OUTLINE,
                 label = context.getString(if (isFavorite) R.string.action_remove_favorite else R.string.action_add_favorite),
-                primary = primary,
-                accent = Tokens.ACCENT_BLUE,
-                isDarkSurface = isDarkSurface,
+                ui = ui,
+                accented = true,
             ) {
                 dismiss()
                 onAction(PopupAction.ToggleFavorite(app))
@@ -219,13 +191,7 @@ class AppPopupView(
 
         if (isFavorite && canMoveUp) {
             rowsContainer.addView(
-                buildActionRow(
-                    symbol = "\u2191",
-                    label = context.getString(R.string.action_move_up),
-                    primary = primary,
-                    accent = muted,
-                    isDarkSurface = isDarkSurface,
-                ) {
+                actionRow(NiagaraIcons.Kind.ARROW_UP, context.getString(R.string.action_move_up), ui) {
                     dismiss()
                     onAction(PopupAction.MoveFavorite(app, -1))
                 },
@@ -234,13 +200,7 @@ class AppPopupView(
 
         if (isFavorite && canMoveDown) {
             rowsContainer.addView(
-                buildActionRow(
-                    symbol = "\u2193",
-                    label = context.getString(R.string.action_move_down),
-                    primary = primary,
-                    accent = muted,
-                    isDarkSurface = isDarkSurface,
-                ) {
+                actionRow(NiagaraIcons.Kind.ARROW_DOWN, context.getString(R.string.action_move_down), ui) {
                     dismiss()
                     onAction(PopupAction.MoveFavorite(app, +1))
                 },
@@ -249,13 +209,7 @@ class AppPopupView(
 
         if (isFavorite) {
             rowsContainer.addView(
-                buildActionRow(
-                    symbol = "\u270E",
-                    label = context.getString(R.string.action_rename),
-                    primary = primary,
-                    accent = muted,
-                    isDarkSurface = isDarkSurface,
-                ) {
+                actionRow(NiagaraIcons.Kind.EDIT, context.getString(R.string.action_rename), ui) {
                     dismiss()
                     onAction(PopupAction.RenameApp(app))
                 },
@@ -263,12 +217,10 @@ class AppPopupView(
         }
 
         rowsContainer.addView(
-            buildActionRow(
-                symbol = if (isHidden) "\u25CE" else "\u2298",
+            actionRow(
+                icon = if (isHidden) NiagaraIcons.Kind.EYE_ON else NiagaraIcons.Kind.EYE_OFF,
                 label = context.getString(if (isHidden) R.string.action_unhide_app else R.string.action_hide_app),
-                primary = primary,
-                accent = muted,
-                isDarkSurface = isDarkSurface,
+                ui = ui,
             ) {
                 dismiss()
                 onAction(PopupAction.ToggleHidden(app))
@@ -276,13 +228,7 @@ class AppPopupView(
         )
 
         rowsContainer.addView(
-            buildActionRow(
-                symbol = "\u24D8",
-                label = context.getString(R.string.action_app_info),
-                primary = primary,
-                accent = muted,
-                isDarkSurface = isDarkSurface,
-            ) {
+            actionRow(NiagaraIcons.Kind.INFO, context.getString(R.string.action_app_info), ui) {
                 dismiss()
                 onAction(PopupAction.OpenAppInfo(app))
             },
@@ -290,59 +236,67 @@ class AppPopupView(
 
         if (!app.isSystemApp) {
             rowsContainer.addView(
-                buildActionRow(
-                    symbol = "\u2715",
-                    label = context.getString(R.string.action_uninstall),
-                    primary = primary,
-                    accent = muted,
-                    isDarkSurface = isDarkSurface,
-                ) {
+                actionRow(NiagaraIcons.Kind.TRASH, context.getString(R.string.action_uninstall), ui, danger = true) {
                     dismiss()
                     onAction(PopupAction.UninstallApp(app))
                 },
             )
         }
 
-        animate().cancel()
-        card.animate().cancel()
-        alpha = 0f
-        card.scaleX = 0.94f
-        card.scaleY = 0.94f
         visibility = View.VISIBLE
-
-        animate()
-            .alpha(1f)
-            .setDuration(140L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        card.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(140L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        NiagaraMotion.animateCardEnter(this, card)
     }
 
     fun dismiss() {
-        if (!isOpen) return
-        animate().cancel()
-        card.animate().cancel()
-        visibility = View.GONE
+        if (visibility != View.VISIBLE || isDismissing) return
+        isDismissing = true
+        NiagaraMotion.animateCardExit(this, card) {
+            isDismissing = false
+            visibility = View.GONE
+        }
     }
 
     private fun divider(color: Int): View = View(context).apply {
         setBackgroundColor(color)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)).apply {
+            marginStart = context.dp(10)
+            marginEnd = context.dp(10)
             topMargin = context.dp(4)
             bottomMargin = context.dp(4)
+        }
+    }
+
+    private fun actionRow(
+        icon: NiagaraIcons.Kind,
+        label: String,
+        ui: UiTheme.Palette,
+        danger: Boolean = false,
+        accented: Boolean = false,
+        onClick: () -> Unit,
+    ): LinearLayout = NiagaraChrome.buildActionRow(
+        ctx = context,
+        icon = icon,
+        label = label,
+        ui = ui,
+        danger = danger,
+        accented = accented,
+        onClick = {
+            if (isDismissing) return@buildActionRow
+            onClick()
+        },
+    ).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            bottomMargin = context.dp(2)
         }
     }
 
     private fun buildShortcutRow(
         label: String,
         iconDrawable: Drawable?,
-        primary: Int,
-        isDarkSurface: Boolean,
+        ui: UiTheme.Palette,
         onClick: (View) -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
@@ -350,86 +304,33 @@ class AppPopupView(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = cardRipple(isDarkSurface)
+            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
             minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-            setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
+            setPadding(context.dp(14), context.dp(8), context.dp(16), context.dp(8))
         }
         val icon = ImageView(context).apply {
             setImageDrawable(iconDrawable)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                context.dp(Tokens.POPUP_ICON_SIZE_DP),
-                context.dp(Tokens.POPUP_ICON_SIZE_DP),
-            )
+            layoutParams = LinearLayout.LayoutParams(context.dp(30), context.dp(30))
         }
         val text = TextView(context).apply {
             this.text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
+            typeface = LauncherFonts.ui(context)
+            setTextColor(ui.onSurface)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = context.dp(Tokens.POPUP_TEXT_GAP_DP)
+                marginStart = context.dp(14)
             }
         }
         row.addView(icon)
         row.addView(text)
-        row.setOnClickListener { onClick(row) }
+        row.setOnClickListener {
+            if (isDismissing) return@setOnClickListener
+            onClick(row)
+        }
+        NiagaraMotion.attachPressScale(row, 0.98f)
         return row
-    }
-
-    private fun buildActionRow(
-        symbol: String,
-        label: String,
-        primary: Int,
-        accent: Int,
-        isDarkSurface: Boolean,
-        onClick: () -> Unit,
-    ): LinearLayout {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            background = cardRipple(isDarkSurface)
-            minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
-            setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
-        }
-        val iconText = TextView(context).apply {
-            text = symbol
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(accent)
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                context.dp(Tokens.POPUP_ICON_SIZE_DP),
-                context.dp(Tokens.POPUP_ICON_SIZE_DP),
-            )
-        }
-        val text = TextView(context).apply {
-            this.text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = context.dp(Tokens.POPUP_TEXT_GAP_DP)
-            }
-        }
-        row.addView(iconText)
-        row.addView(text)
-        row.setOnClickListener { onClick() }
-        return row
-    }
-
-    private fun cardRipple(isDarkSurface: Boolean): RippleDrawable {
-        val color = if (isDarkSurface) 0x26FFFFFF else 0x1A000000
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.dpFloat(12)
-            setColor(Color.BLACK)
-        }
-        return RippleDrawable(ColorStateList.valueOf(color), null, mask)
     }
 }

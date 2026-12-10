@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, and custom widgets).
+ * - Purpose: Persists core Niagara preferences (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, custom widgets, and custom Space pages).
  * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository.
- * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem.
- * - Public entries: LauncherPrefs (favorites, customLabels, hidden, hideFavoriteLabels, clock24Hour, showWeather, useFahrenheit, weatherLocation, cachedWeather, showMediaPlayer, doubleTapToLock, swipeDownStatusBar, swipeUpSearch, homeLayout, customWidgets, reset).
+ * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem, SpacePageConfig.
+ * - Public entries: LauncherPrefs (favorites, customLabels, hidden, hideFavoriteLabels, clock24Hour, clockFontId, appFontId, showWeather, useFahrenheit, weatherLocation, cachedWeather, showMediaPlayer, doubleTapToLock, swipeDownStatusBar, homeLayout, customWidgets, spacePages, reset).
  * - Side effects: Reads and writes SharedPreferences ("niagara_core").
  */
 package id.sanja.launcher.data
@@ -11,6 +11,8 @@ package id.sanja.launcher.data
 import android.content.Context
 import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeLayoutConfig
+import id.sanja.launcher.model.SpacePageConfig
+import id.sanja.launcher.model.SpaceSide
 import id.sanja.launcher.weather.WeatherLocation
 import id.sanja.launcher.weather.WeatherSnapshot
 import org.json.JSONArray
@@ -229,10 +231,18 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SWIPE_DOWN_STATUS_BAR, enabled).apply()
     }
 
-    fun swipeUpSearch(): Boolean = prefs.getBoolean(KEY_SWIPE_UP_SEARCH, true)
+    fun clockFontId(): String =
+        prefs.getString(KEY_CLOCK_FONT_ID, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_FONT_ID
 
-    fun setSwipeUpSearch(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SWIPE_UP_SEARCH, enabled).apply()
+    fun setClockFontId(fontId: String) {
+        prefs.edit().putString(KEY_CLOCK_FONT_ID, fontId.ifBlank { DEFAULT_FONT_ID }).apply()
+    }
+
+    fun appFontId(): String =
+        prefs.getString(KEY_APP_FONT_ID, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_FONT_ID
+
+    fun setAppFontId(fontId: String) {
+        prefs.edit().putString(KEY_APP_FONT_ID, fontId.ifBlank { DEFAULT_FONT_ID }).apply()
     }
 
     fun homeLayout(): HomeLayoutConfig =
@@ -279,6 +289,28 @@ class LauncherPrefs(context: Context) {
         setCustomWidgets(customWidgets().filterNot { it.appWidgetId == appWidgetId })
     }
 
+    fun spacePages(): List<SpacePageConfig> =
+        SpacePageConfig.decodeList(prefs.getString(KEY_SPACE_PAGES, null))
+
+    fun setSpacePages(pages: List<SpacePageConfig>) {
+        prefs.edit().putString(KEY_SPACE_PAGES, SpacePageConfig.encodeList(pages)).commit()
+    }
+
+    fun addSpacePage(side: SpaceSide): SpacePageConfig {
+        val page = SpacePageConfig.newPage(side)
+        setSpacePages(spacePages() + page)
+        return page
+    }
+
+    fun updateSpacePage(page: SpacePageConfig) {
+        val updated = spacePages().map { if (it.id == page.id) page else it }
+        setSpacePages(updated)
+    }
+
+    fun removeSpacePage(spaceId: String) {
+        setSpacePages(spacePages().filterNot { it.id == spaceId })
+    }
+
     fun reset(defaultFavorites: List<String>) {
         prefs.edit()
             .clear()
@@ -308,9 +340,12 @@ class LauncherPrefs(context: Context) {
         const val KEY_SHOW_MEDIA_PLAYER = "show_media_player"
         const val KEY_DOUBLE_TAP_LOCK = "double_tap_lock"
         const val KEY_SWIPE_DOWN_STATUS_BAR = "swipe_down_status_bar"
-        const val KEY_SWIPE_UP_SEARCH = "swipe_up_search"
+        const val KEY_CLOCK_FONT_ID = "clock_font_id"
+        const val KEY_APP_FONT_ID = "app_font_id"
+        const val DEFAULT_FONT_ID = "archia-regular.ttf"
         const val KEY_HOME_LAYOUT = "home_layout"
         const val KEY_CUSTOM_WIDGETS = "custom_widgets"
+        const val KEY_SPACE_PAGES = "space_pages"
         val FAHRENHEIT_COUNTRIES = setOf("US", "LR", "MM")
     }
 }

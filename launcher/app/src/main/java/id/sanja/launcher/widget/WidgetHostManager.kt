@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Manages AppWidgetHost lifecycle, installed provider discovery/grouping, widget binding/configuration, and cached host views.
- * - Used by: HomeActivity, HomeAdapter, WidgetPickerSheetView.
- * - Dependencies: android.appwidget.AppWidgetHost, android.appwidget.AppWidgetManager, CustomWidgetItem, LauncherWidgetHostView.
+ * - Purpose: Manages AppWidgetHost lifecycle, API-guarded provider discovery/grouping, widget binding/configuration, and cached host views.
+ * - Used by: HomeActivity, HomeAdapter, WidgetPickerSheetView, SpacePageView.
+ * - Dependencies: android.appwidget.AppWidgetHost, android.appwidget.AppWidgetManager, android.content.pm.PackageManager, CustomWidgetItem, LauncherWidgetHostView.
  * - Public entries: WidgetHostManager, WidgetOption, WidgetAppGroup, HOST_ID.
  * - Side effects: Starts/stops AppWidgetHost listening, allocates/deletes system appWidgetIds, binds widgets, updates widget size IPC.
  */
@@ -84,16 +84,12 @@ class WidgetHostManager(private val context: Context) {
 
     fun bindIfAllowed(appWidgetId: Int, provider: AppWidgetProviderInfo): Boolean {
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                appWidgetManager.bindAppWidgetIdIfAllowed(
-                    appWidgetId,
-                    provider.profile,
-                    provider.provider,
-                    null,
-                )
-            } else {
-                appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider.provider)
-            }
+            appWidgetManager.bindAppWidgetIdIfAllowed(
+                appWidgetId,
+                provider.profile,
+                provider.provider,
+                null,
+            )
         }.getOrDefault(false)
     }
 
@@ -107,11 +103,8 @@ class WidgetHostManager(private val context: Context) {
 
     fun requiresConfiguration(provider: AppWidgetProviderInfo): Boolean {
         if (provider.configure == null) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val features = provider.widgetFeatures
-            val optional = (features and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
-            val reconfigurable = (features and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0
-            if (optional && reconfigurable) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val optional = (provider.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
             if (optional) return false
         }
         return true
@@ -166,12 +159,14 @@ class WidgetHostManager(private val context: Context) {
         }
 
         return grouped.entries.mapNotNull { (pkg, widgets) ->
-            val appInfo = runCatching { pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)) }
-                .recoverCatching {
+            val appInfo = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                } else {
                     @Suppress("DEPRECATION")
                     pm.getApplicationInfo(pkg, 0)
                 }
-                .getOrNull()
+            }.getOrNull()
             val appLabel = appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
             val appIcon = runCatching { appInfo?.loadIcon(pm) }.getOrNull()
             WidgetAppGroup(
@@ -191,15 +186,37 @@ class WidgetHostManager(private val context: Context) {
         }.getOrNull()
     }
 
-    fun getOrCreateView(item: CustomWidgetItem): LauncherWidgetHostView? {
-        val existing = viewCache[item.appWidgetId]
+    fun getOrCreateView(item: CustomWidgetItem): LauncherWidgetHostView? =
+        getOrCreateView(item.appWidgetId)
+
+    fun getOrCreateView(appWidgetId: Int): LauncherWidgetHostView? {
+        val existing = viewCache[appWidgetId]
         if (existing != null) return existing
-        val info = providerInfo(item.appWidgetId) ?: return null
+        val info = providerInfo(appWidgetId) ?: return null
         val hostView = runCatching {
-            appWidgetHost.createView(context.applicationContext, item.appWidgetId, info) as? LauncherWidgetHostView
+            appWidgetHost.createView(context.applicationContext, appWidgetId, info) as? LauncherWidgetHostView
         }.getOrNull() ?: return null
-        viewCache[item.appWidgetId] = hostView
+        viewCache[appWidgetId] = hostView
         return hostView
+    }
+
+    fun defaultGridSpan(
+        provider: AppWidgetProviderInfo,
+        gridCols: Int,
+        gridRows: Int,
+    ): Pair<Int, Int> {
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val rawCols = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && provider.targetCellWidth > 0) {
+            provider.targetCellWidth
+        } else {
+            ((provider.minWidth / density) / CELL_APPROX_DP).roundToInt().coerceAtLeast(1)
+        }
+        val rawRows = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && provider.targetCellHeight > 0) {
+            provider.targetCellHeight
+        } else {
+            ((provider.minHeight / density) / CELL_APPROX_DP).roundToInt().coerceAtLeast(1)
+        }
+        return rawCols.coerceIn(1, gridCols) to rawRows.coerceIn(1, gridRows)
     }
 
     fun updateViewSize(view: LauncherWidgetHostView, widthPx: Int, heightPx: Int) {

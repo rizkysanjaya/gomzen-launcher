@@ -1,15 +1,14 @@
 /*
  * Header Doc:
- * - Purpose: Live Niagara Move Widget overlay (res/tI.xml + res/5s.xml dual drag/reset handle bars) plus compact bottom free-layout pill.
+ * - Purpose: Live Niagara Move Widget overlay (dual drag/reset handle bars) plus system-themed bottom free-layout pill with NiagaraSliderView (align, clock, icon & row spacing, margin).
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
- * - Dependencies: HomeLayoutConfig, WallpaperTheme, Tokens, strings.xml.
- * - Public entries: MoveWidgetOverlayView (Callbacks, isOpen, updateInsets, open, repositionHandles, dismiss).
- * - Side effects: Animates resize handles and floating controls; mutates HomeLayoutConfig callbacks during live drag/slider adjustments.
+ * - Dependencies: HomeLayoutConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Public entries: MoveWidgetOverlayView (Callbacks, isOpen, updateInsets, open, applyLiveTheme, repositionHandles, dismiss).
+ * - Side effects: Animates resize handles and floating controls; requests parent disallow-intercept during drag and mutates HomeLayoutConfig callbacks on live drag/commit/reset.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -19,7 +18,6 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -30,7 +28,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import id.sanja.launcher.R
 import id.sanja.launcher.model.HomeAlign
@@ -52,6 +49,8 @@ class MoveWidgetOverlayView(
         fun onTopPaddingChanged(topPaddingDp: Int?, liveOnly: Boolean)
         fun onWidgetGapChanged(widgetGapDp: Int, liveOnly: Boolean)
         fun onLayoutChanged(config: HomeLayoutConfig)
+        fun onOpenClockStyle()
+        fun onOpenAppFont()
         fun onResetAll()
         fun onDismissed()
     }
@@ -68,9 +67,10 @@ class MoveWidgetOverlayView(
     private var currentConfig = HomeLayoutConfig()
     private var currentPalette = WallpaperTheme.DARK_WALLPAPER
     private var activeTab = Tab.ALIGN
+    private var isDismissing = false
 
     val isOpen: Boolean
-        get() = visibility == View.VISIBLE
+        get() = visibility == View.VISIBLE && !isDismissing
 
     init {
         visibility = View.GONE
@@ -157,6 +157,7 @@ class MoveWidgetOverlayView(
         clockContentHeightPx: Int,
         palette: WallpaperTheme.Palette,
     ) {
+        isDismissing = false
         currentConfig = config
         hasMediaPlayer = hasMedia
         currentPalette = palette
@@ -173,15 +174,17 @@ class MoveWidgetOverlayView(
         )
 
         visibility = View.VISIBLE
-        animate().cancel()
-        controlsCard.animate().cancel()
-        alpha = 0f
-        controlsCard.translationY = context.dpFloat(40)
-
-        animate().alpha(1f).setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
-        controlsCard.animate().translationY(0f).setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
+        NiagaraMotion.animateSheetEnter(this, controlsCard)
         topHandle.playEnterAnimation()
         bottomHandle.playEnterAnimation()
+    }
+
+    fun applyLiveTheme(palette: WallpaperTheme.Palette) {
+        currentPalette = palette
+        if (visibility != View.VISIBLE) return
+        topHandle.applyPalette(palette)
+        bottomHandle.applyPalette(palette)
+        rebuildControlsCard()
     }
 
     fun repositionHandles(
@@ -220,30 +223,23 @@ class MoveWidgetOverlayView(
     }
 
     fun dismiss() {
-        if (!isOpen) return
-        animate().cancel()
-        controlsCard.animate().cancel()
-        visibility = View.GONE
-        callbacks.onDismissed()
+        if (visibility != View.VISIBLE || isDismissing) return
+        isDismissing = true
+        NiagaraMotion.animateSheetExit(this, controlsCard) {
+            isDismissing = false
+            visibility = View.GONE
+            callbacks.onDismissed()
+        }
     }
 
     // --------------------------------------------------------- bottom controls
 
     private fun rebuildControlsCard() {
-        val isDark = currentPalette.isDarkWallpaper
-        val bg = if (isDark) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
-        val primary = if (isDark) Tokens.TEXT_LIGHT else Tokens.TEXT_DARK
-        val muted = if (isDark) Tokens.TEXT_LIGHT_MUTED else Tokens.TEXT_DARK_MUTED
-        val divider = if (isDark) Tokens.SURFACE_DIVIDER_DARK else Tokens.SURFACE_DIVIDER_LIGHT
-
-        controlsCard.background = GradientDrawable().apply {
-            cornerRadius = context.dpFloat(22)
-            setColor(bg)
-        }
+        val ui = currentPalette.ui
+        controlsCard.background = NiagaraChrome.surfaceCardDrawable(ui, 24, context)
         controlsCard.setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(12))
         controlsCard.removeAllViews()
 
-        // Top row: compact tabs + Reset + Done
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -256,7 +252,7 @@ class MoveWidgetOverlayView(
         )
         for ((tab, title) in tabs) {
             val selected = tab == activeTab
-            headerRow.addView(buildTabChip(title, selected, primary, muted, isDark) {
+            headerRow.addView(buildTabChip(title, selected, ui) {
                 if (activeTab != tab) {
                     activeTab = tab
                     rebuildControlsCard()
@@ -266,21 +262,37 @@ class MoveWidgetOverlayView(
         headerRow.addView(View(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
         })
-        headerRow.addView(buildTextButton(context.getString(R.string.action_reset), muted, isDark, bold = false) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            currentConfig = HomeLayoutConfig()
-            callbacks.onResetAll()
-            rebuildControlsCard()
-        })
-        headerRow.addView(buildTextButton(context.getString(R.string.move_widget_done), Tokens.ACCENT_BLUE, isDark, bold = true) {
-            dismiss()
-        })
+        headerRow.addView(
+            NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.RESET, ui, 32, 16) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                currentConfig = HomeLayoutConfig()
+                callbacks.onResetAll()
+                rebuildControlsCard()
+            }.apply {
+                contentDescription = context.getString(R.string.action_reset)
+                layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32)).apply {
+                    marginEnd = context.dp(6)
+                }
+            },
+        )
+        headerRow.addView(
+            NiagaraChrome.buildPillButton(
+                ctx = context,
+                label = context.getString(R.string.move_widget_done),
+                ui = ui,
+                primary = true,
+            ) {
+                dismiss()
+            }.apply {
+                setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
+            },
+        )
         controlsCard.addView(headerRow)
 
         controlsCard.addView(View(context).apply {
-            setBackgroundColor(divider)
+            setBackgroundColor(ui.divider)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)).apply {
-                topMargin = context.dp(6)
+                topMargin = context.dp(8)
                 bottomMargin = context.dp(8)
             }
         })
@@ -292,9 +304,7 @@ class MoveWidgetOverlayView(
                         label = context.getString(R.string.move_widget_clock_label),
                         selected = currentConfig.clockAlign,
                         allowCenter = true,
-                        primary = primary,
-                        muted = muted,
-                        isDark = isDark,
+                        ui = ui,
                     ) { newAlign ->
                         currentConfig = currentConfig.copy(clockAlign = newAlign)
                         callbacks.onLayoutChanged(currentConfig)
@@ -306,14 +316,30 @@ class MoveWidgetOverlayView(
                         label = context.getString(R.string.move_widget_apps_label),
                         selected = currentConfig.appsAlign,
                         allowCenter = false,
-                        primary = primary,
-                        muted = muted,
-                        isDark = isDark,
+                        ui = ui,
                         topGapDp = 6,
                     ) { newAlign ->
                         currentConfig = currentConfig.copy(appsAlign = newAlign)
                         callbacks.onLayoutChanged(currentConfig)
                         rebuildControlsCard()
+                    },
+                )
+                controlsCard.addView(
+                    NiagaraChrome.buildPillButton(
+                        ctx = context,
+                        label = context.getString(R.string.settings_app_font),
+                        ui = ui,
+                        icon = NiagaraIcons.Kind.FONT,
+                    ) {
+                        dismiss()
+                        callbacks.onOpenAppFont()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            topMargin = context.dp(8)
+                        }
                     },
                 )
             }
@@ -326,10 +352,28 @@ class MoveWidgetOverlayView(
                         valueDp = currentConfig.clockTextDp.roundToInt().coerceIn(min, max),
                         minDp = min,
                         maxDp = max,
-                        primary = primary,
+                        ui = ui,
                     ) { newDp ->
                         currentConfig = currentConfig.copy(clockTextDp = newDp.toFloat())
                         callbacks.onLayoutChanged(currentConfig)
+                    },
+                )
+                controlsCard.addView(
+                    NiagaraChrome.buildPillButton(
+                        ctx = context,
+                        label = context.getString(R.string.settings_clock_style),
+                        ui = ui,
+                        icon = NiagaraIcons.Kind.CLOCK,
+                    ) {
+                        dismiss()
+                        callbacks.onOpenClockStyle()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            topMargin = context.dp(8)
+                        }
                     },
                 )
             }
@@ -337,10 +381,24 @@ class MoveWidgetOverlayView(
             Tab.SPACING -> {
                 controlsCard.addView(
                     buildSliderRow(
+                        label = context.getString(R.string.move_widget_icons_label),
+                        valueDp = currentConfig.iconSizeDp,
+                        minDp = HomeLayoutConfig.MIN_ICON_SIZE_DP,
+                        maxDp = HomeLayoutConfig.MAX_ICON_SIZE_DP,
+                        ui = ui,
+                    ) { newDp ->
+                        currentConfig = currentConfig.copy(iconSizeDp = newDp)
+                        callbacks.onLayoutChanged(currentConfig)
+                    },
+                )
+                controlsCard.addView(
+                    buildSliderRow(
+                        label = context.getString(R.string.move_widget_rows_label),
                         valueDp = currentConfig.rowHeightDp,
                         minDp = HomeLayoutConfig.MIN_ROW_HEIGHT_DP,
                         maxDp = HomeLayoutConfig.MAX_ROW_HEIGHT_DP,
-                        primary = primary,
+                        ui = ui,
+                        topGapDp = 4,
                     ) { newDp ->
                         currentConfig = currentConfig.copy(rowHeightDp = newDp)
                         callbacks.onLayoutChanged(currentConfig)
@@ -354,7 +412,7 @@ class MoveWidgetOverlayView(
                         valueDp = currentConfig.horizontalMarginDp,
                         minDp = HomeLayoutConfig.MIN_HORIZONTAL_MARGIN_DP,
                         maxDp = HomeLayoutConfig.MAX_HORIZONTAL_MARGIN_DP,
-                        primary = primary,
+                        ui = ui,
                     ) { newDp ->
                         currentConfig = currentConfig.copy(horizontalMarginDp = newDp)
                         callbacks.onLayoutChanged(currentConfig)
@@ -367,25 +425,20 @@ class MoveWidgetOverlayView(
     private fun buildTabChip(
         label: String,
         selected: Boolean,
-        primary: Int,
-        muted: Int,
-        isDark: Boolean,
+        ui: UiTheme.Palette,
         onClick: () -> Unit,
     ): TextView = TextView(context).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        typeface = Typeface.create(if (selected) Tokens.FONT_MEDIUM else Tokens.FONT_REGULAR, Typeface.NORMAL)
-        setTextColor(if (selected) Tokens.ACCENT_BLUE else muted)
+        typeface = LauncherFonts.ui(context)
+        setTextColor(if (selected) ui.accent else ui.onSurfaceMuted)
         gravity = Gravity.CENTER
-        background = if (selected) {
-            GradientDrawable().apply {
-                cornerRadius = context.dpFloat(12)
-                setColor(0x246EA8FE)
-            }
-        } else {
-            pillRipple(isDark)
-        }
-        setPadding(context.dp(9), context.dp(6), context.dp(9), context.dp(6))
+        background = NiagaraChrome.ripplePill(
+            fillColor = if (selected) ui.accentContainer else Color.TRANSPARENT,
+            rippleColor = ui.ripple,
+            radiusPx = context.dpFloat(999),
+        )
+        setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -393,32 +446,14 @@ class MoveWidgetOverlayView(
             marginEnd = context.dp(2)
         }
         setOnClickListener { onClick() }
-    }
-
-    private fun buildTextButton(
-        label: String,
-        color: Int,
-        isDark: Boolean,
-        bold: Boolean,
-        onClick: () -> Unit,
-    ): TextView = TextView(context).apply {
-        text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        typeface = Typeface.create(if (bold) Tokens.FONT_MEDIUM else Tokens.FONT_REGULAR, Typeface.NORMAL)
-        setTextColor(color)
-        gravity = Gravity.CENTER
-        background = pillRipple(isDark)
-        setPadding(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
-        setOnClickListener { onClick() }
+        NiagaraMotion.attachPressScale(this, 0.95f)
     }
 
     private fun buildAlignRow(
         label: String,
         selected: HomeAlign,
         allowCenter: Boolean = true,
-        primary: Int,
-        muted: Int,
-        isDark: Boolean,
+        ui: UiTheme.Palette,
         topGapDp: Int = 0,
         onSelect: (HomeAlign) -> Unit,
     ): LinearLayout {
@@ -435,8 +470,8 @@ class MoveWidgetOverlayView(
         row.addView(TextView(context).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(muted)
+            typeface = LauncherFonts.ui(context)
+            setTextColor(ui.onSurfaceMuted)
             layoutParams = LinearLayout.LayoutParams(context.dp(56), ViewGroup.LayoutParams.WRAP_CONTENT)
         })
 
@@ -452,24 +487,24 @@ class MoveWidgetOverlayView(
             row.addView(TextView(context).apply {
                 text = textLabel
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = Typeface.create(if (active) Tokens.FONT_MEDIUM else Tokens.FONT_REGULAR, Typeface.NORMAL)
-                setTextColor(if (active) Tokens.ACCENT_BLUE else primary)
+                typeface = LauncherFonts.ui(context)
+                setTextColor(if (active) ui.accent else ui.onSurface)
                 gravity = Gravity.CENTER
-                background = if (active) {
-                    GradientDrawable().apply {
-                        cornerRadius = context.dpFloat(10)
-                        setColor(0x246EA8FE)
-                    }
-                } else {
-                    pillRipple(isDark)
-                }
-                setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
+                background = NiagaraChrome.ripplePill(
+                    fillColor = if (active) ui.accentContainer else ui.surfaceElevated,
+                    rippleColor = ui.ripple,
+                    radiusPx = context.dpFloat(999),
+                    strokeColor = if (active) Color.TRANSPARENT else ui.surfaceStroke,
+                    strokeWidthPx = if (active) 0 else maxOf(1, context.dp(1)),
+                )
+                setPadding(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = context.dp(4)
                 }
                 setOnClickListener {
                     if (!active) onSelect(align)
                 }
+                NiagaraMotion.attachPressScale(this, 0.96f)
             })
         }
         return row
@@ -479,7 +514,9 @@ class MoveWidgetOverlayView(
         valueDp: Int,
         minDp: Int,
         maxDp: Int,
-        primary: Int,
+        ui: UiTheme.Palette,
+        label: String? = null,
+        topGapDp: Int = 0,
         onChange: (Int) -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
@@ -488,46 +525,42 @@ class MoveWidgetOverlayView(
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (topGapDp > 0) topMargin = context.dp(topGapDp)
+            }
+            setPadding(context.dp(4), context.dp(2), context.dp(4), context.dp(2))
+        }
+        if (label != null) {
+            row.addView(
+                TextView(context).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = LauncherFonts.ui(context)
+                    setTextColor(ui.onSurfaceMuted)
+                    layoutParams = LinearLayout.LayoutParams(context.dp(52), ViewGroup.LayoutParams.WRAP_CONTENT)
+                },
             )
-            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
         }
         val readout = TextView(context).apply {
             text = "${valueDp}dp"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create(Tokens.FONT_MEDIUM, Typeface.NORMAL)
-            setTextColor(primary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = LauncherFonts.ui(context)
+            setTextColor(ui.accent)
             gravity = Gravity.END
-            layoutParams = LinearLayout.LayoutParams(context.dp(48), ViewGroup.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(context.dp(50), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        val seekBar = SeekBar(context).apply {
-            max = maxDp - minDp
-            progress = (valueDp - minDp).coerceIn(0, maxDp - minDp)
-            progressTintList = ColorStateList.valueOf(Tokens.ACCENT_BLUE)
-            thumbTintList = ColorStateList.valueOf(Tokens.ACCENT_BLUE)
+        val slider = NiagaraSliderView(context).apply {
+            applyTheme(ui)
+            setRange(minDp, maxDp, valueDp)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
-                    val v = minDp + prog
-                    readout.text = "${v}dp"
-                    if (fromUser) onChange(v)
-                }
-
-                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
-            })
+            onValueChanged = { v ->
+                readout.text = "${v}dp"
+                onChange(v)
+            }
         }
-        row.addView(seekBar)
+        row.addView(slider)
         row.addView(readout)
         return row
-    }
-
-    private fun pillRipple(isDark: Boolean): RippleDrawable {
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.dpFloat(10)
-            setColor(Color.BLACK)
-        }
-        return RippleDrawable(ColorStateList.valueOf(if (isDark) 0x26FFFFFF else 0x1A000000), null, mask)
     }
 
     // --------------------------------------------------- Niagara ResizeHandleBar
@@ -589,7 +622,7 @@ class MoveWidgetOverlayView(
                 }
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    animate().rotationBy(-360f).setDuration(300L).setInterpolator(DecelerateInterpolator()).start()
+                    animate().rotationBy(-360f).setDuration(300L).setInterpolator(NiagaraMotion.EMPHASIZED_DECELERATE).start()
                     onReset()
                 }
             }
@@ -623,15 +656,17 @@ class MoveWidgetOverlayView(
         }
 
         fun applyPalette(palette: WallpaperTheme.Palette) {
-            val circleColor = if (palette.isDarkWallpaper) Tokens.SURFACE_DARK else Tokens.SURFACE_LIGHT
+            val ui = palette.ui
+            (lineView.background as? GradientDrawable)?.setColor(ui.accent)
             fun circleBg() = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(circleColor)
+                setColor(ui.surfaceElevated)
+                setStroke(maxOf(1, context.dp(1)), ui.surfaceStroke)
             }
             resetCircle.background = circleBg()
             moveCircle.background = circleBg()
-            resetDrawable.setColor(Tokens.ACCENT_BLUE)
-            moveDrawable.setColor(Tokens.ACCENT_BLUE)
+            resetDrawable.setColor(ui.accent)
+            moveDrawable.setColor(ui.accent)
         }
 
         fun playEnterAnimation() {
@@ -644,17 +679,18 @@ class MoveWidgetOverlayView(
             moveCircle.scaleX = 0f
             moveCircle.scaleY = 0f
 
-            val interp = DecelerateInterpolator()
-            lineView.animate().scaleX(1f).setDuration(200L).setInterpolator(interp).start()
-            resetCircle.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(interp).start()
-            moveCircle.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(interp).start()
+            lineView.animate().scaleX(1f).setDuration(220L).setInterpolator(NiagaraMotion.EMPHASIZED_DECELERATE).start()
+            resetCircle.animate().scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(NiagaraMotion.SPRING_SETTLE).start()
+            moveCircle.animate().scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(NiagaraMotion.SPRING_SETTLE).start()
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 val hitReset = isPointInsideView(resetCircle, ev.x, ev.y)
                 if (!hitReset) {
-                    beginDrag(ev)
+                    if (!dragging) {
+                        beginDrag(ev)
+                    }
                     return true
                 }
             }
@@ -665,7 +701,9 @@ class MoveWidgetOverlayView(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (!isPointInsideView(resetCircle, ev.x, ev.y)) {
-                        beginDrag(ev)
+                        if (!dragging) {
+                            beginDrag(ev)
+                        }
                         return true
                     }
                 }
@@ -684,10 +722,20 @@ class MoveWidgetOverlayView(
                         return true
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     if (dragging) {
                         dragging = false
                         onCommit()
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        dragging = false
+                        if (lastValDp != startValueDp) {
+                            lastValDp = startValueDp
+                            onDragDp(startValueDp)
+                        }
                         return true
                     }
                 }
@@ -700,6 +748,7 @@ class MoveWidgetOverlayView(
             startRawY = ev.rawY
             startValueDp = valueDpProvider()
             lastValDp = startValueDp
+            parent?.requestDisallowInterceptTouchEvent(true)
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
 
@@ -744,7 +793,6 @@ class MoveWidgetOverlayView(
 
             when (kind) {
                 Kind.UNFOLD -> {
-                    // Exact paths from Niagara res/Om1.xml (ic_ip_act_unfold_more)
                     path.moveTo(15f * u, 7.5f * u)
                     path.lineTo(12f * u, 4.5f * u)
                     path.lineTo(9f * u, 7.5f * u)
@@ -753,7 +801,6 @@ class MoveWidgetOverlayView(
                     path.lineTo(9f * u, 16.5f * u)
                 }
                 Kind.REPLAY -> {
-                    // Clean circular replay arrow matching Niagara res/aG1.xml
                     val cx = 12f * u
                     val cy = 13f * u
                     val r = 6.2f * u

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather, media player, gestures, move-widget customization, pull confirmation badges, search, app popup actions, and settings sheet.
+- Purpose: Core UI strings for home, clock/weather, media player, gestures, move-widget and icon size customization, pull confirmation badges, search, app popup actions, and settings sheet.
 - Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
 - Public entries: search_*, action_*, rename_*, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header.
@@ -34,6 +34,16 @@ Header Doc:
     <string name="settings_default_home">Set as default home app</string>
     <string name="settings_move_widget">Move widget</string>
     <string name="settings_hide_fav_labels">Hide favorite app names</string>
+    <string name="settings_clock_style">Clock style</string>
+    <string name="settings_app_font">App names font</string>
+    <string name="settings_app_icon_size">App icon size</string>
+    <string name="clock_style_inline">Inline</string>
+    <string name="clock_style_stacked">Stacked</string>
+    <string name="clock_style_12h">12-hour</string>
+    <string name="clock_style_24h">24-hour</string>
+    <string name="clock_style_size">Size</string>
+    <string name="font_picker_search_hint">Search fonts</string>
+    <string name="font_picker_empty">No matching fonts</string>
     <string name="settings_24h_clock">Use 24-hour clock</string>
     <string name="settings_show_weather">Show weather</string>
     <string name="settings_weather_location">Weather location</string>
@@ -45,13 +55,10 @@ Header Doc:
     <string name="settings_gestures_section">Gestures</string>
     <string name="settings_double_tap_lock">Double-tap empty space to lock</string>
     <string name="settings_swipe_down_status_bar">Swipe down to open status bar</string>
-    <string name="settings_swipe_up_search">Swipe up to search</string>
     <string name="settings_enable_accessibility">Enable accessibility service for gestures</string>
     <string name="accessibility_service_label">Launcher Gestures</string>
     <string name="accessibility_service_desc">Allows double-tap to lock the screen and swipe down to open the notification shade. Reads no screen content.</string>
     <string name="gesture_accessibility_required">Enable Launcher Gestures in Accessibility settings</string>
-    <string name="pull_search_desc">Pull up to search</string>
-    <string name="pull_search_armed_desc">Release to search</string>
     <string name="pull_status_bar_desc">Pull down for status bar</string>
     <string name="pull_status_bar_armed_desc">Release to open status bar</string>
     <string name="widget_menu_title">Home layout</string>
@@ -61,6 +68,8 @@ Header Doc:
     <string name="move_widget_tab_margin">Margin</string>
     <string name="move_widget_clock_label">Clock</string>
     <string name="move_widget_apps_label">Apps</string>
+    <string name="move_widget_icons_label">Icons</string>
+    <string name="move_widget_rows_label">Rows</string>
     <string name="move_widget_align_left">Left</string>
     <string name="move_widget_align_center">Center</string>
     <string name="move_widget_align_right">Right</string>
@@ -97,10 +106,11 @@ Header Doc:
     <string name="media_next_desc">Next track</string>
     <string name="media_unknown_track">Playing media</string>
 
-    <string name="empty_favorites_hint">Swipe up or use the alphabet to browse apps</string>
+    <string name="empty_favorites_hint">Scroll the alphabet on the right to browse apps</string>
     <string name="popup_shortcuts_header">Shortcuts</string>
 
     <string name="action_add_widget">Add custom widget</string>
+    <string name="action_change_wallpaper">Change wallpaper</string>
     <string name="widget_picker_title">Add widget</string>
     <string name="widget_picker_search_hint">Search apps or widgets</string>
     <string name="widget_picker_loading">Loading widgets…</string>
@@ -115,4 +125,49 @@ Header Doc:
     <string name="widget_resize_title">Widget height</string>
     <string name="widget_resize_dp_fmt">%1$d dp</string>
     <string name="widget_bind_failed">Could not add widget</string>
+
+    <string name="action_add_space_left">Add space on left</string>
+    <string name="action_add_space_right">Add space on right</string>
+    <string name="space_title_left">Left space</string>
+    <string name="space_title_right">Right space</string>
+    <string name="space_action_add_app">Add app icon</string>
+    <string name="space_action_add_widget">Add widget</string>
+    <string name="space_action_mode_snap">Mode: Snap to grid</string>
+    <string name="space_action_mode_freeform">Mode: Freeform</string>
+    <string name="space_action_grid_fmt">Grid size: %1$d\u00D7%2$d</string>
+    <string name="space_action_remove_space">Remove space</string>
+    <string name="space_item_move_resize">Move / Resize</string>
+    <string name="space_item_show_label">Show label</string>
+    <string name="space_item_hide_label">Hide label</string>
+    <string name="space_item_remove">Remove</string>
+    <string name="space_drop_remove">Remove</string>
+    <string name="space_edit_hint_snap">Drag to move or resize \u00B7 Snap to grid</string>
+    <string name="space_edit_hint_freeform">Drag to move or resize \u00B7 Freeform</string>
+    <string name="app_picker_title">Add app</string>
+    <string name="app_picker_search_hint">Search apps</string>
+    <string name="app_picker_empty">No matching apps</string>
+
+    <string name="space_grid_dialog_title">Grid size</string>
+    <string name="space_grid_columns">Columns</string>
+    <string name="space_grid_rows">Rows</string>
+    <string name="space_grid_dec_cols_desc">Decrease columns</string>
+    <string name="space_grid_inc_cols_desc">Increase columns</string>
+    <string name="space_grid_dec_rows_desc">Decrease rows</string>
+    <string name="space_grid_inc_rows_desc">Increase rows</string>
+
+    <string name="overview_home_label">Home</string>
+    <string name="overview_space_label">Space</string>
+    <string name="overview_add_left">Add left</string>
+    <string name="overview_add_right">Add right</string>
+    <string name="overview_dock_move">Layout</string>
+    <string name="overview_dock_apps">Apps</string>
+    <string name="overview_dock_widgets">Widgets</string>
+    <string name="overview_dock_snap">Snap</string>
+    <string name="overview_dock_freeform">Freeform</string>
+    <string name="overview_dock_grid_fmt">Grid %1$d\u00D7%2$d</string>
+    <string name="overview_dock_wallpaper">Wallpaper</string>
+    <string name="overview_dock_settings">Settings</string>
+    <string name="overview_remove_space_desc">Remove space</string>
+    <string name="overview_home_badge_desc">Main home screen</string>
+    <string name="overview_card_desc_fmt">Page card: %1$s</string>
 </resources>

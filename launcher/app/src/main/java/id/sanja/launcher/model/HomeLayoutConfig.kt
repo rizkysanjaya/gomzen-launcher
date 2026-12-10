@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Customizable Home screen layout configuration model (top padding, widget spacing, alignments, clock size, row height, margins).
- * - Used by: LauncherPrefs, HomeActivity, HomeAdapter, MoveWidgetOverlayView.
+ * - Purpose: Customizable Home screen layout configuration model (top padding, widget spacing, alignments, clock style/size, icon size, row height, margins).
+ * - Used by: LauncherPrefs, HomeActivity, HomeAdapter, ClockView, MoveWidgetOverlayView, StyleFontSheetView, SettingsSheetView, SpacePageView, SearchOverlayView.
  * - Dependencies: org.json.JSONObject, android.view.Gravity.
- * - Public entries: HomeAlign, HomeLayoutConfig.
+ * - Public entries: HomeAlign, ClockStyle, HomeLayoutConfig.
  * - Side effects: None (pure data & JSON serialization).
  */
 package id.sanja.launcher.model
@@ -29,14 +29,27 @@ enum class HomeAlign {
     }
 }
 
+enum class ClockStyle {
+    INLINE,
+    STACKED,
+    ;
+
+    companion object {
+        fun fromName(name: String?): ClockStyle =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: INLINE
+    }
+}
+
 data class HomeLayoutConfig(
     val topPaddingDp: Int? = null,
     val widgetBottomGapDp: Int = DEFAULT_WIDGET_BOTTOM_GAP_DP,
     val clockAlign: HomeAlign = HomeAlign.START,
     val appsAlign: HomeAlign = HomeAlign.START,
     val clockTextDp: Float = DEFAULT_CLOCK_TEXT_DP,
+    val clockStyle: ClockStyle = ClockStyle.INLINE,
     val rowHeightDp: Int = DEFAULT_ROW_HEIGHT_DP,
     val horizontalMarginDp: Int = DEFAULT_HORIZONTAL_MARGIN_DP,
+    val iconSizeDp: Int = DEFAULT_ICON_SIZE_DP,
 ) {
 
     fun effectiveTopPaddingDp(hasMediaPlayer: Boolean): Int {
@@ -51,6 +64,7 @@ data class HomeLayoutConfig(
         clockTextDp = clockTextDp.coerceIn(MIN_CLOCK_TEXT_DP, MAX_CLOCK_TEXT_DP),
         rowHeightDp = rowHeightDp.coerceIn(MIN_ROW_HEIGHT_DP, MAX_ROW_HEIGHT_DP),
         horizontalMarginDp = horizontalMarginDp.coerceIn(MIN_HORIZONTAL_MARGIN_DP, MAX_HORIZONTAL_MARGIN_DP),
+        iconSizeDp = iconSizeDp.coerceIn(MIN_ICON_SIZE_DP, MAX_ICON_SIZE_DP),
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -59,8 +73,10 @@ data class HomeLayoutConfig(
         put("clockAlign", clockAlign.name)
         put("appsAlign", appsAlign.name)
         put("clockTextDp", clockTextDp.toDouble())
+        put("clockStyle", clockStyle.name)
         put("rowHeightDp", rowHeightDp)
         put("horizontalMarginDp", horizontalMarginDp)
+        put("iconSizeDp", iconSizeDp)
     }
 
     companion object {
@@ -85,6 +101,10 @@ data class HomeLayoutConfig(
         const val MIN_HORIZONTAL_MARGIN_DP = 16
         const val MAX_HORIZONTAL_MARGIN_DP = 96
 
+        const val DEFAULT_ICON_SIZE_DP = 44
+        const val MIN_ICON_SIZE_DP = 28
+        const val MAX_ICON_SIZE_DP = 64
+
         fun fromJson(raw: String?): HomeLayoutConfig {
             if (raw.isNullOrBlank()) return HomeLayoutConfig()
             return runCatching {
@@ -99,8 +119,10 @@ data class HomeLayoutConfig(
                     clockAlign = HomeAlign.fromName(obj.optString("clockAlign", "")),
                     appsAlign = HomeAlign.fromName(obj.optString("appsAlign", "")),
                     clockTextDp = obj.optDouble("clockTextDp", DEFAULT_CLOCK_TEXT_DP.toDouble()).toFloat(),
+                    clockStyle = ClockStyle.fromName(obj.optString("clockStyle", "")),
                     rowHeightDp = obj.optInt("rowHeightDp", DEFAULT_ROW_HEIGHT_DP),
                     horizontalMarginDp = obj.optInt("horizontalMarginDp", DEFAULT_HORIZONTAL_MARGIN_DP),
+                    iconSizeDp = obj.optInt("iconSizeDp", DEFAULT_ICON_SIZE_DP),
                 ).sanitized()
             }.getOrDefault(HomeLayoutConfig())
         }
