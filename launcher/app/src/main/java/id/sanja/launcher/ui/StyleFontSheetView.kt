@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from SettingsSheetView, MoveWidgetOverlayView, or WidgetMenuView).
  * - Dependencies: LauncherFonts, ClockView, WeatherIconDrawable, HomeLayoutConfig, ClockStyle, HomeAlign, AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: StyleFontSheetView (Mode, Callbacks, isOpen, updateInsets, openClockStyle, openAppFont, applyLiveTheme, dismiss).
- * - Side effects: Animates sheet visibility, scrolls font list to active selection on open, toggles soft keyboard, and triggers live layout/clock/app-font callbacks and haptics.
+ * - Side effects: Animates sheet visibility, decodes font preview rows asynchronously via LauncherFonts.resolveAsync, scrolls font list to active selection on open, toggles soft keyboard, and triggers live/commit layout, clock, and app-font callbacks and haptics.
  */
 package id.sanja.launcher.ui
 
@@ -61,7 +61,7 @@ class StyleFontSheetView(
         fun onClockFontSelected(fontId: String)
         fun onClockStyleChanged(style: ClockStyle)
         fun onClock24HourChanged(use24Hour: Boolean)
-        fun onClockSizeChanged(sizeDp: Float)
+        fun onClockSizeChanged(sizeDp: Float, liveOnly: Boolean)
         fun onResetClockStyle()
         fun onAppFontSelected(fontId: String)
         fun onResetAppFont()
@@ -100,6 +100,7 @@ class StyleFontSheetView(
     private var topInset = 0
     private var bottomInset = 0
     private var isDismissing = false
+    private var suppressSearchFilter = false
 
     private val adapter = FontListAdapter()
 
@@ -200,7 +201,9 @@ class StyleFontSheetView(
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     clearBtn.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
-                    filterFonts()
+                    if (!suppressSearchFilter) {
+                        filterFonts()
+                    }
                 }
             })
         }
@@ -288,7 +291,9 @@ class StyleFontSheetView(
         isDismissing = false
         ui = palette.ui
         allOptions = LauncherFonts.allFonts(context)
+        suppressSearchFilter = true
         searchInput.setText("")
+        suppressSearchFilter = false
         applyTheme()
         rebuildPreview()
         filterFonts()
@@ -545,7 +550,11 @@ class StyleFontSheetView(
                             (clockSizeDp * 0.85f).coerceIn(32f, 52f)
                         },
                     )
-                    callbacks.onClockSizeChanged(clockSizeDp)
+                    callbacks.onClockSizeChanged(clockSizeDp, liveOnly = true)
+                }
+                onDragFinished = { v ->
+                    clockSizeDp = v.toFloat()
+                    callbacks.onClockSizeChanged(clockSizeDp, liveOnly = false)
                 }
             }
             sliderRow.addView(sizeLabel)
@@ -715,7 +724,7 @@ class StyleFontSheetView(
         override fun onBindViewHolder(holder: FontRowHolder, position: Int) {
             val opt = items[position]
             val selected = opt.id == selectedFontId
-            val sampleTf = LauncherFonts.resolve(context, opt.id)
+            holder.boundFontId = opt.id
 
             holder.row.background = NiagaraChrome.ripplePill(
                 fillColor = if (selected) ui.accentContainer else ui.surfaceElevated,
@@ -728,8 +737,13 @@ class StyleFontSheetView(
             holder.nameView.setTextColor(if (selected) ui.accent else ui.onSurface)
 
             holder.sampleView.text = if (mode == Mode.CLOCK_STYLE) "12:45" else "Messages"
-            holder.sampleView.typeface = sampleTf
+            holder.sampleView.typeface = LauncherFonts.ui(context)
             holder.sampleView.setTextColor(if (selected) ui.accent else ui.onSurfaceMuted)
+            LauncherFonts.resolveAsync(context, opt.id) { tf ->
+                if (holder.boundFontId == opt.id) {
+                    holder.sampleView.typeface = tf
+                }
+            }
 
             if (selected) {
                 holder.checkView.visibility = View.VISIBLE
@@ -760,5 +774,6 @@ class StyleFontSheetView(
         val nameView: TextView,
         val sampleView: TextView,
         val checkView: ImageView,
+        var boundFontId: String = "",
     ) : RecyclerView.ViewHolder(container)
 }

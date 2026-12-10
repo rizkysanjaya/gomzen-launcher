@@ -3,11 +3,12 @@
  * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing) and All Apps.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
  * - Dependencies: IconLoader, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
- * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx).
- * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets, attaches rounded RippleDrawable + 0.95x press animations on clock/date/weather/app hitboxes.
+ * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
+ * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets with cached date formatters, shared press listener/interpolator, reused RippleDrawables, and clean CustomWidgetHolder detachment on recycle.
  */
 package id.sanja.launcher.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -82,6 +83,41 @@ class HomeAdapter(
 
     private var rows: List<ListRow> = emptyList()
     private var isHomeMode: Boolean = true
+
+    private val pressInterpolator = DecelerateInterpolator()
+    private val darkWallpaperRippleCsl = ColorStateList.valueOf(0x33FFFFFF)
+    private val lightWallpaperRippleCsl = ColorStateList.valueOf(0x22000000)
+
+    private var cachedLocale: Locale? = null
+    private var cachedTimeFormat24: SimpleDateFormat? = null
+    private var cachedTimeFormat12: SimpleDateFormat? = null
+    private var cachedDateFormat: SimpleDateFormat? = null
+    private val reusableDate = Date()
+
+    @SuppressLint("ClickableViewAccessibility")
+    private val pressTouchListener = View.OnTouchListener { v, event ->
+        val target = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> Tokens.PRESS_SCALE
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1f
+            else -> return@OnTouchListener false
+        }
+        v.animate()
+            .scaleX(target).scaleY(target)
+            .setDuration(Tokens.PRESS_DURATION_MS.toLong())
+            .setInterpolator(pressInterpolator)
+            .start()
+        false
+    }
+
+    private fun ensureDateFormats() {
+        val locale = Locale.getDefault()
+        if (locale != cachedLocale || cachedTimeFormat24 == null || cachedTimeFormat12 == null || cachedDateFormat == null) {
+            cachedLocale = locale
+            cachedTimeFormat24 = SimpleDateFormat("HH:mm", locale)
+            cachedTimeFormat12 = SimpleDateFormat("h:mm", locale)
+            cachedDateFormat = SimpleDateFormat("EEE, MMM d", locale)
+        }
+    }
 
     fun submit(newRows: List<ListRow>, homeMode: Boolean) {
         rows = newRows
@@ -212,25 +248,29 @@ class HomeAdapter(
                 topMargin = ctx.dp(Tokens.CLOCK_DATE_GAP)
             }
         }
+        val dateRipple = roundedWallpaperRipple(ctx, isDarkWallpaper = true)
         val date = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
             typeface = LauncherFonts.ui(ctx)
             includeFontPadding = true
             isClickable = true
             isFocusable = true
+            background = dateRipple
             setPadding(ctx.dp(4), ctx.dp(2), ctx.dp(4), ctx.dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
-        attachPress(date)
+        date.setOnTouchListener(pressTouchListener)
         val weatherDrawable = WeatherIconDrawable()
+        val weatherRipple = roundedWallpaperRipple(ctx, isDarkWallpaper = true)
         val weatherChip = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
+            background = weatherRipple
             setPadding(ctx.dp(6), ctx.dp(2), ctx.dp(6), ctx.dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -258,15 +298,14 @@ class HomeAdapter(
         }
         weatherChip.addView(weatherIcon)
         weatherChip.addView(weatherText)
-        attachPress(weatherChip)
+        weatherChip.setOnTouchListener(pressTouchListener)
 
         dateWeatherRow.addView(date)
         dateWeatherRow.addView(weatherChip)
 
         block.addView(time)
         block.addView(dateWeatherRow)
-        block.tag = ClockRefs(date, time, dateWeatherRow, weatherChip, weatherDrawable, weatherText)
-        bindClock(block)
+        block.tag = ClockRefs(date, time, dateWeatherRow, weatherChip, weatherDrawable, weatherText, dateRipple, weatherRipple)
         return block
     }
 
@@ -298,23 +337,30 @@ class HomeAdapter(
         }
 
         val p = theme()
-        val now = Date()
+        ensureDateFormats()
+        reusableDate.time = System.currentTimeMillis()
         val is24 = use24Hour() ?: DateFormat.is24HourFormat(ctx)
-        val pattern = if (is24) "HH:mm" else "h:mm"
+        val timeFmt = if (is24) cachedTimeFormat24!! else cachedTimeFormat12!!
         val clockTf = clockTypeface()
         refs.time.setTextSizeDp(cfg.clockTextDp)
         refs.time.setClockTypeface(clockTf)
         refs.time.setClockStyle(cfg.clockStyle, cfg.clockAlign)
-        refs.time.setTime(SimpleDateFormat(pattern, Locale.getDefault()).format(now))
+        refs.time.setTime(timeFmt.format(reusableDate))
         refs.time.applyPalette(p)
-        refs.date.text = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+        refs.date.text = cachedDateFormat!!.format(reusableDate)
         refs.date.typeface = clockTf
         refs.date.setTextColor(p.muted)
         refs.date.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
 
+        if (refs.rippleDark != p.isDarkWallpaper) {
+            refs.rippleDark = p.isDarkWallpaper
+            val csl = if (p.isDarkWallpaper) darkWallpaperRippleCsl else lightWallpaperRippleCsl
+            refs.dateRipple.setColor(csl)
+            refs.weatherRipple.setColor(csl)
+        }
+
         if (showWeather()) {
             refs.weatherChip.visibility = View.VISIBLE
-            refs.weatherChip.background = roundedWallpaperRipple(ctx, p.isDarkWallpaper)
             val snap = weatherSnapshot()
             if (snap != null) {
                 refs.weatherDrawable.update(
@@ -351,7 +397,6 @@ class HomeAdapter(
             refs.weatherChip.visibility = View.GONE
         }
 
-        refs.date.background = roundedWallpaperRipple(ctx, p.isDarkWallpaper)
         refs.time.setOnClickListener { onClockClick() }
         refs.date.setOnClickListener { onDateClick() }
         refs.date.setOnLongClickListener {
@@ -459,17 +504,20 @@ class HomeAdapter(
                 ctx.dp(Tokens.ROW_HEIGHT),
             )
         }
+        val contentRipple = roundedWallpaperRipple(ctx, isDarkWallpaper = true)
         val content = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
+            background = contentRipple
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.START or Gravity.CENTER_VERTICAL,
             )
         }
+        content.setOnTouchListener(pressTouchListener)
         val icon = ImageView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ctx.dp(Tokens.ICON_SIZE),
@@ -503,7 +551,7 @@ class HomeAdapter(
         content.addView(icon)
         content.addView(label)
         wrapper.addView(content)
-        wrapper.tag = RowRefs(icon, label, content)
+        wrapper.tag = RowRefs(icon, label, content, contentRipple)
         return wrapper
     }
 
@@ -686,7 +734,13 @@ class HomeAdapter(
                 refs.label.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
                 refs.icon.setImageDrawable(iconLoader.iconFor(app))
 
-                refs.content.background = roundedWallpaperRipple(ctx, p.isDarkWallpaper)
+                if (refs.rippleDark != p.isDarkWallpaper) {
+                    refs.rippleDark = p.isDarkWallpaper
+                    refs.contentRipple.setColor(
+                        if (p.isDarkWallpaper) darkWallpaperRippleCsl else lightWallpaperRippleCsl,
+                    )
+                }
+                refs.content.animate().cancel()
                 refs.content.translationX = 0f
                 refs.content.scaleX = 1f
                 refs.content.scaleY = 1f
@@ -695,39 +749,42 @@ class HomeAdapter(
                     onAppLongClick(app, refs.content)
                     true
                 }
-                attachPress(refs.content)
             }
         }
     }
 
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        when (holder) {
+            is CustomWidgetHolder -> {
+                holder.boundWidgetId = -1
+                val hostView = holder.container.getChildAt(0) as? LauncherWidgetHostView
+                hostView?.onWidgetLongPress = null
+                holder.container.removeAllViews()
+            }
+            is AppHolder -> {
+                holder.refs.content.animate().cancel()
+            }
+        }
+        super.onViewRecycled(holder)
+    }
+
     private fun roundedWallpaperRipple(ctx: Context, isDarkWallpaper: Boolean): RippleDrawable {
-        val rippleColor = if (isDarkWallpaper) 0x33FFFFFF else 0x22000000
+        val csl = if (isDarkWallpaper) darkWallpaperRippleCsl else lightWallpaperRippleCsl
         val mask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = ctx.dpFloat(Tokens.RIPPLE_CORNER_RADIUS_DP)
             setColor(Color.BLACK)
         }
-        return RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
+        return RippleDrawable(csl, null, mask)
     }
 
-    /** animator/selection_scale_down from the target APK: 0.95 while pressed */
-    private fun attachPress(content: View) {
-        content.setOnTouchListener { _, event ->
-            val target = when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> Tokens.PRESS_SCALE
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1f
-                else -> return@setOnTouchListener false
-            }
-            content.animate()
-                .scaleX(target).scaleY(target)
-                .setDuration(Tokens.PRESS_DURATION_MS.toLong())
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-            false
-        }
-    }
-
-    private class RowRefs(val icon: ImageView, val label: TextView, val content: LinearLayout)
+    private class RowRefs(
+        val icon: ImageView,
+        val label: TextView,
+        val content: LinearLayout,
+        val contentRipple: RippleDrawable,
+        var rippleDark: Boolean? = null,
+    )
 
     private class ClockRefs(
         val date: TextView,
@@ -736,6 +793,9 @@ class HomeAdapter(
         val weatherChip: LinearLayout,
         val weatherDrawable: WeatherIconDrawable,
         val weatherText: TextView,
+        val dateRipple: RippleDrawable,
+        val weatherRipple: RippleDrawable,
+        var rippleDark: Boolean? = null,
     )
 
     private class TopPaddingHolder(val space: View) : RecyclerView.ViewHolder(space)

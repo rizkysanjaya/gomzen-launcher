@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Minimalist vector-style Canvas drawable rendering crisp weather glyphs for WMO weather codes.
- * - Used by: HomeAdapter (beside date), WeatherDialog.
+ * - Purpose: Minimalist vector-style Canvas drawable rendering crisp weather glyphs for WMO weather codes with zero per-frame allocations.
+ * - Used by: HomeAdapter (beside date), StyleFontSheetView, WeatherDialog.
  * - Dependencies: android.graphics (Canvas, Paint, Path, RectF, Drawable).
  * - Public entries: WeatherIconDrawable (update).
- * - Side effects: None (pure drawing).
+ * - Side effects: Invalidates drawable on update, setAlpha, and setColorFilter; pure Canvas drawing with pre-allocated trig/point tables.
  */
 package id.sanja.launcher.ui
 
@@ -92,7 +92,8 @@ class WeatherIconDrawable : Drawable() {
             }
             weatherCode in 51..67 || weatherCode in 80..82 -> {
                 drawCloud(canvas, unit, shiftY = -2.0f, scale = 0.88f, shiftX = 1.4f)
-                for (rx in floatArrayOf(8.5f, 12.2f, 15.9f)) {
+                for (i in RAIN_XS.indices) {
+                    val rx = RAIN_XS[i]
                     canvas.drawLine(rx * unit, 16.5f * unit, (rx - 1.3f) * unit, 20.2f * unit, strokePaint)
                 }
             }
@@ -132,11 +133,12 @@ class WeatherIconDrawable : Drawable() {
     ) {
         canvas.drawCircle(cx * u, cy * u, radius * u, strokePaint)
         for (i in 0 until 8) {
-            val angle = i * PI / 4.0
-            val sx = (cx + cos(angle) * rayInner).toFloat() * u
-            val sy = (cy + sin(angle) * rayInner).toFloat() * u
-            val ex = (cx + cos(angle) * rayOuter).toFloat() * u
-            val ey = (cy + sin(angle) * rayOuter).toFloat() * u
+            val c = SUN_COS[i]
+            val s = SUN_SIN[i]
+            val sx = (cx + c * rayInner) * u
+            val sy = (cy + s * rayInner) * u
+            val ex = (cx + c * rayOuter) * u
+            val ey = (cy + s * rayOuter) * u
             canvas.drawLine(sx, sy, ex, ey, strokePaint)
         }
     }
@@ -158,41 +160,42 @@ class WeatherIconDrawable : Drawable() {
     }
 
     private fun drawCloud(canvas: Canvas, u: Float, shiftY: Float, scale: Float, shiftX: Float) {
-        fun px(x: Float) = (x * scale + shiftX) * u
-        fun py(y: Float) = (y * scale + shiftY) * u
+        val su = scale * u
+        val ox = shiftX * u
+        val oy = shiftY * u
 
         cloudPath.reset()
-        cloudPath.moveTo(px(7.2f), py(16.5f))
-        cloudPath.lineTo(px(17.0f), py(16.5f))
+        cloudPath.moveTo(7.2f * su + ox, 16.5f * su + oy)
+        cloudPath.lineTo(17.0f * su + ox, 16.5f * su + oy)
         cloudPath.cubicTo(
-            px(19.6f), py(16.5f),
-            px(21.0f), py(14.7f),
-            px(21.0f), py(12.6f),
+            19.6f * su + ox, 16.5f * su + oy,
+            21.0f * su + ox, 14.7f * su + oy,
+            21.0f * su + ox, 12.6f * su + oy,
         )
         cloudPath.cubicTo(
-            px(21.0f), py(10.6f),
-            px(19.4f), py(9.1f),
-            px(17.3f), py(9.0f),
+            21.0f * su + ox, 10.6f * su + oy,
+            19.4f * su + ox, 9.1f * su + oy,
+            17.3f * su + ox, 9.0f * su + oy,
         )
         cloudPath.cubicTo(
-            px(16.6f), py(6.2f),
-            px(14.2f), py(4.6f),
-            px(11.6f), py(4.8f),
+            16.6f * su + ox, 6.2f * su + oy,
+            14.2f * su + ox, 4.6f * su + oy,
+            11.6f * su + ox, 4.8f * su + oy,
         )
         cloudPath.cubicTo(
-            px(8.7f), py(5.0f),
-            px(6.6f), py(7.2f),
-            px(6.5f), py(9.8f),
+            8.7f * su + ox, 5.0f * su + oy,
+            6.6f * su + ox, 7.2f * su + oy,
+            6.5f * su + ox, 9.8f * su + oy,
         )
         cloudPath.cubicTo(
-            px(4.5f), py(10.2f),
-            px(3.2f), py(11.8f),
-            px(3.2f), py(13.5f),
+            4.5f * su + ox, 10.2f * su + oy,
+            3.2f * su + ox, 11.8f * su + oy,
+            3.2f * su + ox, 13.5f * su + oy,
         )
         cloudPath.cubicTo(
-            px(3.2f), py(15.3f),
-            px(4.8f), py(16.5f),
-            px(7.2f), py(16.5f),
+            3.2f * su + ox, 15.3f * su + oy,
+            4.8f * su + ox, 16.5f * su + oy,
+            7.2f * su + ox, 16.5f * su + oy,
         )
         cloudPath.close()
         canvas.drawPath(cloudPath, strokePaint)
@@ -201,13 +204,21 @@ class WeatherIconDrawable : Drawable() {
     override fun setAlpha(alpha: Int) {
         strokePaint.alpha = alpha
         fillPaint.alpha = alpha
+        invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         strokePaint.colorFilter = colorFilter
         fillPaint.colorFilter = colorFilter
+        invalidateSelf()
     }
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    private companion object {
+        val RAIN_XS = floatArrayOf(8.5f, 12.2f, 15.9f)
+        val SUN_COS = FloatArray(8) { i -> cos(i * PI / 4.0).toFloat() }
+        val SUN_SIN = FloatArray(8) { i -> sin(i * PI / 4.0).toFloat() }
+    }
 }

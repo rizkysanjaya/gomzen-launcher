@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Tracks active system MediaSession controllers and exposes Niagara-ready media state and playback transport controls.
+ * - Purpose: Tracks active system MediaSession controllers and exposes Niagara-ready media state and playback transport controls with cached IO artwork scaling and app-label resolution.
  * - Used by: LauncherApp (Koin), HomeActivity, HomeAdapter, MediaNotificationListener.
- * - Dependencies: MediaSessionManager, NotificationManagerCompat, MediaNotificationListener, kotlinx.coroutines.
+ * - Dependencies: MediaSessionManager, NotificationManagerCompat, MediaNotificationListener, android.util.LruCache, kotlinx.coroutines.
  * - Public entries: MediaState, MediaRepository (state, isAccessGranted, start, stop, refresh, togglePlayPause, skipPrevious, skipNext, openMediaApp).
- * - Side effects: Registers MediaSessionManager and MediaController callbacks; dispatches transport controls and opens media apps.
+ * - Side effects: Registers MediaSessionManager and MediaController callbacks; offloads bitmap scaling and PackageManager lookups to Dispatchers.IO; dispatches transport controls and opens media apps.
  */
 package id.sanja.launcher.media
 
@@ -19,10 +19,17 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 data class MediaState(
     val packageName: String,
@@ -38,16 +45,23 @@ data class MediaState(
 class MediaRepository(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val listenerComponent = ComponentName(context, MediaNotificationListener::class.java)
     private val sessionManager: MediaSessionManager? =
         context.getSystemService(MediaSessionManager::class.java)
+
+    private val appLabelCache = LruCache<String, String>(32)
+    private val artworkCache = LruCache<String, Bitmap>(8)
 
     private val _state = MutableStateFlow<MediaState?>(null)
     val state: StateFlow<MediaState?> = _state.asStateFlow()
 
     private var started = false
+    private var listenerRegistered = false
     private var trackedControllers: List<MediaController> = emptyList()
     private var activeController: MediaController? = null
+    private var stateBuildJob: Job? = null
+    private var stateBuildGeneration = 0L
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -72,16 +86,8 @@ class MediaRepository(private val context: Context) {
 
     fun start() {
         runOnMain {
-            if (!started) {
-                started = true
-                runCatching {
-                    sessionManager?.addOnActiveSessionsChangedListener(
-                        sessionsListener,
-                        listenerComponent,
-                        mainHandler,
-                    )
-                }
-            }
+            started = true
+            ensureListenerRegistered()
             refreshOnMain()
         }
     }
@@ -89,49 +95,56 @@ class MediaRepository(private val context: Context) {
     fun stop() {
         runOnMain {
             started = false
-            runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+            if (listenerRegistered) {
+                runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+                listenerRegistered = false
+            }
             clearTrackedControllers()
             activeController = null
+            stateBuildGeneration++
+            stateBuildJob?.cancel()
+            stateBuildJob = null
+            artworkCache.evictAll()
+            _state.value = null
         }
     }
 
     fun refresh() {
         runOnMain {
             if (!started) return@runOnMain
-            runCatching {
-                sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
-                sessionManager?.addOnActiveSessionsChangedListener(
-                    sessionsListener,
-                    listenerComponent,
-                    mainHandler,
-                )
+            if (listenerRegistered) {
+                runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+                listenerRegistered = false
             }
+            ensureListenerRegistered()
             refreshOnMain()
         }
     }
 
     fun togglePlayPause() {
         val controller = activeController ?: return
-        val controls = controller.transportControls
-        val pbState = controller.playbackState?.state
-        if (pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING) {
-            controls.pause()
-        } else {
-            controls.play()
+        runCatching {
+            val controls = controller.transportControls
+            val pbState = controller.playbackState?.state
+            if (pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING) {
+                controls.pause()
+            } else {
+                controls.play()
+            }
         }
     }
 
     fun skipPrevious() {
-        activeController?.transportControls?.skipToPrevious()
+        runCatching { activeController?.transportControls?.skipToPrevious() }
     }
 
     fun skipNext() {
-        activeController?.transportControls?.skipToNext()
+        runCatching { activeController?.transportControls?.skipToNext() }
     }
 
     fun openMediaApp(launchContext: Context) {
         val controller = activeController ?: return
-        val pending = controller.sessionActivity
+        val pending = runCatching { controller.sessionActivity }.getOrNull()
         if (pending != null) {
             val sent = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -154,6 +167,19 @@ class MediaRepository(private val context: Context) {
         }
     }
 
+    private fun ensureListenerRegistered() {
+        if (listenerRegistered) return
+        val sm = sessionManager ?: return
+        listenerRegistered = runCatching {
+            sm.addOnActiveSessionsChangedListener(
+                sessionsListener,
+                listenerComponent,
+                mainHandler,
+            )
+            true
+        }.getOrDefault(false)
+    }
+
     private fun refreshOnMain() {
         val controllers = runCatching {
             sessionManager?.getActiveSessions(listenerComponent).orEmpty()
@@ -161,6 +187,9 @@ class MediaRepository(private val context: Context) {
         if (controllers == null) {
             clearTrackedControllers()
             activeController = null
+            stateBuildGeneration++
+            stateBuildJob?.cancel()
+            stateBuildJob = null
             _state.value = null
             return
         }
@@ -177,7 +206,7 @@ class MediaRepository(private val context: Context) {
         }
         val chosen = pickBestController(controllers)
         activeController = chosen
-        _state.value = chosen?.let(::buildMediaState)
+        publishStateForController(chosen)
     }
 
     private fun clearTrackedControllers() {
@@ -208,29 +237,129 @@ class MediaRepository(private val context: Context) {
         }
     }
 
-    private fun buildMediaState(controller: MediaController): MediaState? {
-        val pb = controller.playbackState ?: return null
+    private fun publishStateForController(controller: MediaController?) {
+        stateBuildGeneration++
+        val generation = stateBuildGeneration
+        stateBuildJob?.cancel()
+        stateBuildJob = null
+
+        if (controller == null) {
+            _state.value = null
+            return
+        }
+        val pb = controller.playbackState
+        if (pb == null) {
+            _state.value = null
+            return
+        }
+
+        val pkg = controller.packageName
         val meta = controller.metadata
-        val title = extractTitle(meta).ifEmpty { appLabelFor(controller.packageName) }
+        val rawTitle = extractTitle(meta)
         val artist = extractArtist(meta)
-        val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val art = scaleArtwork(rawArt)
+        val rawArt = extractRawArt(meta)
         val actions = pb.actions
         val isPlaying = pb.state == PlaybackState.STATE_PLAYING || pb.state == PlaybackState.STATE_BUFFERING
+        val canSkipPrev = (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+        val canSkipNext = (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+        val canPlayPause = (actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)) != 0L ||
+            pb.state != PlaybackState.STATE_NONE
 
-        return MediaState(
-            packageName = controller.packageName,
-            title = title,
+        val resolvedTitle = rawTitle.ifEmpty { appLabelCache.get(pkg) }
+        val needsLabelLookup = resolvedTitle == null
+
+        val validRawArt = rawArt?.takeUnless { it.isRecycled }
+        val artKey = if (validRawArt != null) artworkCacheKey(pkg, meta, rawTitle, artist, validRawArt) else null
+        val cachedArt: Bitmap? = when {
+            validRawArt == null -> null
+            validRawArt.width <= MAX_ART_PX && validRawArt.height <= MAX_ART_PX -> validRawArt
+            artKey != null -> artworkCache.get(artKey)?.takeUnless { it.isRecycled }
+            else -> null
+        }
+        val needsArtScale = validRawArt != null &&
+            (validRawArt.width > MAX_ART_PX || validRawArt.height > MAX_ART_PX) &&
+            cachedArt == null
+
+        if (!needsLabelLookup && !needsArtScale) {
+            _state.value = MediaState(
+                packageName = pkg,
+                title = resolvedTitle.orEmpty(),
+                artist = artist,
+                artwork = cachedArt,
+                isPlaying = isPlaying,
+                canSkipPrev = canSkipPrev,
+                canSkipNext = canSkipNext,
+                canPlayPause = canPlayPause,
+            )
+            return
+        }
+
+        // Emit immediate state with cached/available fields so transport state updates without waiting on IO.
+        val prev = _state.value
+        val interimArt = if (prev != null && prev.packageName == pkg && prev.title == (resolvedTitle ?: prev.title) && prev.artist == artist) {
+            prev.artwork?.takeUnless { it.isRecycled }
+        } else {
+            cachedArt
+        }
+        _state.value = MediaState(
+            packageName = pkg,
+            title = resolvedTitle.orEmpty(),
             artist = artist,
-            artwork = art,
+            artwork = interimArt,
             isPlaying = isPlaying,
-            canSkipPrev = (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L,
-            canSkipNext = (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L,
-            canPlayPause = (actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)) != 0L ||
-                pb.state != PlaybackState.STATE_NONE,
+            canSkipPrev = canSkipPrev,
+            canSkipNext = canSkipNext,
+            canPlayPause = canPlayPause,
         )
+
+        stateBuildJob = ioScope.launch {
+            val finalTitle = if (needsLabelLookup) {
+                appLabelFor(pkg).also { appLabelCache.put(pkg, it) }
+            } else {
+                resolvedTitle.orEmpty()
+            }
+            val finalArt = if (needsArtScale && validRawArt != null) {
+                scaleArtwork(validRawArt)?.also { scaled ->
+                    if (artKey != null && !scaled.isRecycled) {
+                        artworkCache.put(artKey, scaled)
+                    }
+                }
+            } else {
+                cachedArt
+            }
+            if (!isActive) return@launch
+            runOnMain {
+                if (!started || generation != stateBuildGeneration) return@runOnMain
+                _state.value = MediaState(
+                    packageName = pkg,
+                    title = finalTitle,
+                    artist = artist,
+                    artwork = finalArt,
+                    isPlaying = isPlaying,
+                    canSkipPrev = canSkipPrev,
+                    canSkipNext = canSkipNext,
+                    canPlayPause = canPlayPause,
+                )
+            }
+        }
+    }
+
+    private fun extractRawArt(meta: MediaMetadata?): Bitmap? =
+        meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+    private fun artworkCacheKey(
+        packageName: String,
+        meta: MediaMetadata?,
+        title: String,
+        artist: String,
+        bitmap: Bitmap,
+    ): String {
+        val mediaId = meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
+        val artUri = (meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)).orEmpty()
+        return "$packageName|$mediaId|$title|$artist|$artUri|${bitmap.width}x${bitmap.height}"
     }
 
     private fun extractTitle(meta: MediaMetadata?): String =
@@ -258,7 +387,7 @@ class MediaRepository(private val context: Context) {
         val ratio = MAX_ART_PX.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
         val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return runCatching { Bitmap.createScaledBitmap(bitmap, w, h, true) }.getOrDefault(bitmap)
+        return runCatching { Bitmap.createScaledBitmap(bitmap, w, h, true) }.getOrNull()
     }
 
     private fun runOnMain(block: () -> Unit) {

@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: App inventory, shortcuts, launch actions, and pure search/recent/favorite helpers.
- * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView.
- * - Dependencies: android.content.pm.LauncherApps, PackageManager, kotlinx.coroutines.flow.StateFlow.
- * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
- * - Side effects: Registers LauncherApps.Callback; queries LauncherApps/PackageManager; launches activities/shortcuts.
+ * - Purpose: App inventory with serialized off-main reloading, background LauncherApps callbacks, icon cache invalidation, shortcuts, launch actions, and diacritic-folded search/sort helpers.
+ * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView, NiagaraState.
+ * - Dependencies: android.content.pm.LauncherApps, PackageManager, android.os.HandlerThread, IconLoader, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
+ * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, sectionSortKey, foldForSearch, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
+ * - Side effects: Starts/stops a daemon HandlerThread for LauncherApps.Callback; performs serialized LauncherApps/PackageManager Binder queries on Dispatchers.IO; invalidates IconLoader on package events; launches activities/shortcuts.
  */
 package id.sanja.launcher.data
 
@@ -16,16 +16,29 @@ import android.content.pm.ShortcutInfo
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.UserHandle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import java.text.Normalizer
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * App inventory. Uses LauncherApps — not PackageManager — because it is the only
  * API that returns the correct launcher activity per app, per user profile,
  * with the right icons and work-profile badges.
  */
-class AppRepository(private val context: Context) {
+class AppRepository(
+    private val context: Context,
+    private val iconLoader: IconLoader? = null,
+) {
 
     data class InstalledApp(
         val key: String,
@@ -37,6 +50,14 @@ class AppRepository(private val context: Context) {
     )
 
     private val launcherApps: LauncherApps = context.getSystemService(LauncherApps::class.java)
+    private val reloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val reloadMutex = Mutex()
+    private val reloadPending = AtomicBoolean(false)
+
+    private val lifecycleLock = Any()
+    private var registered = false
+    private var callbackThread: HandlerThread? = null
+    private var callbackHandler: Handler? = null
 
     private val _apps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val apps: StateFlow<List<InstalledApp>> = _apps
@@ -50,40 +71,90 @@ class AppRepository(private val context: Context) {
      */
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageAdded(packageName: String, user: UserHandle) {
+            iconLoader?.invalidatePackage(packageName)
             reload()
         }
 
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            iconLoader?.invalidatePackage(packageName)
             reload()
         }
 
         override fun onPackageChanged(packageName: String, user: UserHandle) {
+            iconLoader?.invalidatePackage(packageName)
             reload()
         }
 
         override fun onPackagesAvailable(packageNames: Array<String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { iconLoader?.invalidatePackage(it) }
             reload()
         }
 
         override fun onPackagesUnavailable(packageNames: Array<String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { iconLoader?.invalidatePackage(it) }
             reload()
         }
     }
 
     fun start() {
-        runCatching { launcherApps.registerCallback(callback) }
-        reload()
+        val shouldReload = synchronized(lifecycleLock) {
+            if (!registered) {
+                val thread = callbackThread?.takeIf { it.isAlive } ?: HandlerThread("AppRepoCallback").apply {
+                    isDaemon = true
+                    start()
+                }
+                val handler = Handler(thread.looper)
+                callbackThread = thread
+                callbackHandler = handler
+                registered = runCatching {
+                    launcherApps.registerCallback(callback, handler)
+                    true
+                }.getOrDefault(false)
+                true
+            } else {
+                _apps.value.isEmpty()
+            }
+        }
+        if (shouldReload) {
+            reload()
+        }
     }
 
     fun stop() {
-        runCatching { launcherApps.unregisterCallback(callback) }
+        synchronized(lifecycleLock) {
+            if (registered) {
+                runCatching { launcherApps.unregisterCallback(callback) }
+                registered = false
+            }
+            callbackHandler?.removeCallbacksAndMessages(null)
+            callbackHandler = null
+            callbackThread?.quitSafely()
+            callbackThread = null
+        }
     }
 
     fun reload() {
+        reloadPending.set(true)
+        reloadScope.launch {
+            if (!reloadMutex.tryLock()) return@launch
+            try {
+                while (reloadPending.getAndSet(false)) {
+                    performReload()
+                }
+            } finally {
+                reloadMutex.unlock()
+            }
+            if (reloadPending.get()) {
+                reload()
+            }
+        }
+    }
+
+    private fun performReload() {
         val out = ArrayList<InstalledApp>(256)
         val pkgMeta = HashMap<String, Pair<Long, Boolean>>(256)
         val pm = context.packageManager
-        runCatching {
+        val loaded = runCatching {
             for (user in launcherApps.profiles) {
                 for (info in launcherApps.getActivityList(null, user)) {
                     val pkg = info.componentName.packageName
@@ -108,7 +179,14 @@ class AppRepository(private val context: Context) {
                 }
             }
         }
-        out.sortWith(compareBy({ sectionOf(it.label) }, { it.label.lowercase() }))
+        if (loaded.isFailure && out.isEmpty() && _apps.value.isNotEmpty()) return
+        out.sortWith(
+            compareBy<InstalledApp>(
+                { sectionSortKey(sectionOf(it.label)) },
+                { foldForSearch(it.label) },
+                { it.label.lowercase(Locale.ROOT) },
+            )
+        )
         index = out.associateBy { it.key }
         _apps.value = out
     }
@@ -155,22 +233,38 @@ class AppRepository(private val context: Context) {
  * own letter; everything else lands in '#'.
  */
 fun sectionOf(label: String): Char {
-    val stripped = java.text.Normalizer.normalize(label, java.text.Normalizer.Form.NFD)
+    val stripped = Normalizer.normalize(label, Normalizer.Form.NFD)
     val c = stripped.firstOrNull { it.isLetter() } ?: return '#'
     return c.uppercaseChar()
 }
 
+/**
+ * Sort key for section headers so '#' always sorts after 'Z' (and after all letters),
+ * rather than at ASCII 35 before 'A'.
+ */
+fun sectionSortKey(section: Char): Int = if (section == '#') Int.MAX_VALUE else section.code
+
+private val COMBINING_MARKS = Regex("\\p{Mn}+")
 private val WORD_DELIMITERS = Regex("[^\\p{L}\\p{N}]+")
+
+/**
+ * Normalize text for accent-insensitive, locale-independent matching by stripping
+ * NFD combining diacritical marks and lowercasing with [Locale.ROOT].
+ */
+fun foldForSearch(text: String): String {
+    val normalized = Normalizer.normalize(text, Normalizer.Form.NFD)
+    return COMBINING_MARKS.replace(normalized, "").lowercase(Locale.ROOT)
+}
 
 fun resolveFavoriteLabel(
     app: AppRepository.InstalledApp,
     customLabels: Map<String, String>,
 ): String = customLabels[app.key]?.trim()?.takeIf { it.isNotEmpty() } ?: app.label
 
-private fun matchLabelRank(labelLower: String, q: String): Int? = when {
-    labelLower.startsWith(q) -> 0
-    labelLower.split(WORD_DELIMITERS).any { it.isNotEmpty() && it.startsWith(q) } -> 1
-    labelLower.contains(q) -> 2
+private fun matchLabelRank(labelFolded: String, q: String): Int? = when {
+    labelFolded.startsWith(q) -> 0
+    labelFolded.split(WORD_DELIMITERS).any { it.isNotEmpty() && it.startsWith(q) } -> 1
+    labelFolded.contains(q) -> 2
     else -> null
 }
 
@@ -186,22 +280,28 @@ fun searchApps(
     rawQuery: String,
     customLabels: Map<String, String> = emptyMap(),
 ): List<AppRepository.InstalledApp> {
-    val q = rawQuery.trim().lowercase()
+    val q = foldForSearch(rawQuery.trim())
     if (q.isEmpty()) return emptyList()
 
     val scored = ArrayList<Pair<Int, AppRepository.InstalledApp>>()
     for (app in apps) {
-        val labelLower = app.label.lowercase()
-        val origRank = matchLabelRank(labelLower, q)
+        val labelFolded = foldForSearch(app.label)
+        val origRank = matchLabelRank(labelFolded, q)
         val customRank = customLabels[app.key]
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?.let { matchLabelRank(it.lowercase(), q) }
-        val pkgRank = if (app.component.packageName.lowercase().contains(q)) 3 else null
+            ?.let { matchLabelRank(foldForSearch(it), q) }
+        val pkgRank = if (app.component.packageName.lowercase(Locale.ROOT).contains(q)) 3 else null
         val rank = listOfNotNull(origRank, customRank, pkgRank).minOrNull() ?: continue
         scored.add(rank to app)
     }
-    scored.sortWith(compareBy<Pair<Int, AppRepository.InstalledApp>>({ it.first }, { it.second.label.lowercase() }))
+    scored.sortWith(
+        compareBy<Pair<Int, AppRepository.InstalledApp>>(
+            { it.first },
+            { foldForSearch(it.second.label) },
+            { it.second.label.lowercase(Locale.ROOT) },
+        )
+    )
     return scored.map { it.second }
 }
 
@@ -215,7 +315,11 @@ fun recentApps(
 ): List<AppRepository.InstalledApp> = apps
     .asSequence()
     .filter { it.component.packageName != excludePackage && it.firstInstallTime > 0L }
-    .sortedWith(compareByDescending<AppRepository.InstalledApp> { it.firstInstallTime }.thenBy { it.label.lowercase() })
+    .sortedWith(
+        compareByDescending<AppRepository.InstalledApp> { it.firstInstallTime }
+            .thenBy { foldForSearch(it.label) }
+            .thenBy { it.label.lowercase(Locale.ROOT) }
+    )
     .take(maxCount)
     .toList()
 
@@ -247,8 +351,8 @@ fun defaultFavoriteKeys(
         if (picked.size >= maxCount) break
         val match = candidates.firstOrNull { app ->
             if (app.key in seen) return@firstOrNull false
-            val pkg = app.component.packageName.lowercase()
-            val lbl = app.label.lowercase()
+            val pkg = app.component.packageName.lowercase(Locale.ROOT)
+            val lbl = foldForSearch(app.label)
             tokens.any { t -> pkg.contains(t) || lbl == t || lbl.contains(t) }
         }
         if (match != null) {

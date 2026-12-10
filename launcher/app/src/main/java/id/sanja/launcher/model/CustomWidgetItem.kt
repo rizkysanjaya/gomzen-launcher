@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Immutable model and JSON serializer for persisted custom Android AppWidgets on Home.
+ * - Purpose: Immutable model and deduplicating JSON serializer for persisted custom Android AppWidgets on Home.
  * - Used by: LauncherPrefs, NiagaraState, HomeAdapter, WidgetHostManager, HomeActivity, WidgetMenuView.
  * - Dependencies: org.json.JSONArray, org.json.JSONObject.
- * - Public entries: CustomWidgetItem, encodeList, decodeList, clampHeightDp.
+ * - Public entries: CustomWidgetItem (toJson, clampHeightDp, fromJson, encodeList, decodeList).
  * - Side effects: None (pure value model and JSON codec).
  */
 package id.sanja.launcher.model
@@ -56,9 +56,13 @@ data class CustomWidgetItem(
         fun decodeList(raw: String?): List<CustomWidgetItem> {
             if (raw.isNullOrBlank()) return emptyList()
             val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            val seenIds = HashSet<Int>(array.length())
             return buildList {
                 for (i in 0 until array.length()) {
-                    fromJson(array.optJSONObject(i))?.let(::add)
+                    val item = fromJson(array.optJSONObject(i)) ?: continue
+                    if (seenIds.add(item.appWidgetId)) {
+                        add(item)
+                    }
                 }
             }
         }

@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened when user picks "Resize widget" in WidgetMenuView).
  * - Dependencies: CustomWidgetItem, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: WidgetResizeBarView (Callbacks, isOpen, updateInsets, show, applyLiveTheme, commitAndDismiss, dismiss).
- * - Side effects: Emits live height updates while dragging NiagaraSliderView and final commit on Done.
+ * - Side effects: Emits live height updates while dragging NiagaraSliderView and final commit on Done; cancels animators on detach and skips theme rebuilds while GONE.
  */
 package id.sanja.launcher.ui
 
@@ -143,13 +143,19 @@ class WidgetResizeBarView(
         dpReadout.text = context.getString(R.string.widget_resize_dp_fmt, currentHeightDp)
         slider.setRange(CustomWidgetItem.MIN_HEIGHT_DP, CustomWidgetItem.MAX_HEIGHT_DP, currentHeightDp)
 
-        applyLiveTheme(palette)
+        applyThemeInternal(palette)
 
         visibility = View.VISIBLE
         NiagaraMotion.animateSheetEnter(this, card)
     }
 
     fun applyLiveTheme(palette: WallpaperTheme.Palette) {
+        currentUi = palette.ui
+        if (visibility != View.VISIBLE) return
+        applyThemeInternal(palette)
+    }
+
+    private fun applyThemeInternal(palette: WallpaperTheme.Palette) {
         currentUi = palette.ui
         card.background = NiagaraChrome.surfaceCardDrawable(currentUi, 24, context)
         titleView.setTextColor(currentUi.onSurface)
@@ -167,6 +173,13 @@ class WidgetResizeBarView(
             commitAndDismiss()
         }
         controlsRow.addView(doneBtn)
+    }
+
+    override fun onDetachedFromWindow() {
+        animate().cancel()
+        card.animate().cancel()
+        isDismissing = false
+        super.onDetachedFromWindow()
     }
 
     fun commitAndDismiss() {

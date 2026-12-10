@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen and resetting scroll position); dispatches preference, favorite, hidden, weather, media, gesture, widget, wallpaper, and space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); dispatches live/commit slider and preference/favorite/hidden/weather/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -68,7 +68,7 @@ class SettingsSheetView(
         fun onOpenMoveWidget()
         fun onOpenClockStyle()
         fun onOpenAppFont()
-        fun onIconSizeChanged(sizeDp: Int)
+        fun onIconSizeChanged(sizeDp: Int, liveOnly: Boolean)
         fun onOpenAddWidget()
         fun onAddSpace(side: SpaceSide)
         fun onToggleHideFavoriteLabels(hide: Boolean)
@@ -431,6 +431,7 @@ class SettingsSheetView(
         NiagaraMotion.animateSheetExit(this, sheet) {
             isDismissing = false
             visibility = View.GONE
+            body.removeAllViews()
             callbacks.onDismissed()
         }
     }
@@ -530,7 +531,7 @@ class SettingsSheetView(
             slider.setValue(def)
             valueTv.text = "${def}dp"
             resetBtn.visibility = View.GONE
-            callbacks.onIconSizeChanged(def)
+            callbacks.onIconSizeChanged(def, liveOnly = false)
         }.apply {
             contentDescription = context.getString(R.string.action_reset)
             visibility = if (clamped != HomeLayoutConfig.DEFAULT_ICON_SIZE_DP) View.VISIBLE else View.GONE
@@ -552,7 +553,12 @@ class SettingsSheetView(
             onValueChanged = { v ->
                 valueTv.text = "${v}dp"
                 resetBtn.visibility = if (v != HomeLayoutConfig.DEFAULT_ICON_SIZE_DP) View.VISIBLE else View.GONE
-                callbacks.onIconSizeChanged(v)
+                callbacks.onIconSizeChanged(v, liveOnly = true)
+            }
+            onDragFinished = { v ->
+                valueTv.text = "${v}dp"
+                resetBtn.visibility = if (v != HomeLayoutConfig.DEFAULT_ICON_SIZE_DP) View.VISIBLE else View.GONE
+                callbacks.onIconSizeChanged(v, liveOnly = false)
             }
         }
         container.addView(slider)

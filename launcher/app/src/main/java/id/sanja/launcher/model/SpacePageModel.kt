@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Data models, grid/freeform placement helpers, and JSON serializer for Left/Right customizable Space pages.
+ * - Purpose: Data models, finite-guarded grid/freeform placement helpers, and hardened JSON serializer for Left/Right customizable Space pages.
  * - Used by: LauncherPrefs, SpacePageView, WidgetMenuView, HomeActivity.
  * - Dependencies: android.graphics.RectF, org.json.JSONArray, org.json.JSONObject, java.util.UUID.
- * - Public entries: SpaceSide, PlacementMode, SpaceItem (AppIcon, Widget), SpacePageConfig, snapRect, clampFreeformRect, findNearestOpenCell, encodeList, decodeList.
+ * - Public entries: SpaceSide, PlacementMode, SpaceItem (AppIcon, Widget), SpacePageConfig (newPage, snapRect, clampFreeformRect, findNearestOpenCell, encodeList, decodeList).
  * - Side effects: None (pure models and geometry/JSON helpers).
  */
 package id.sanja.launcher.model
@@ -94,10 +94,14 @@ data class SpacePageConfig(
         ): RectF {
             val safeCols = cols.coerceIn(MIN_GRID_COLS, MAX_GRID_COLS)
             val safeRows = rows.coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS)
-            val spanCols = (wFrac * safeCols).roundToInt().coerceIn(1, safeCols)
-            val spanRows = (hFrac * safeRows).roundToInt().coerceIn(1, safeRows)
-            val col = (xFrac * safeCols).roundToInt().coerceIn(0, safeCols - spanCols)
-            val row = (yFrac * safeRows).roundToInt().coerceIn(0, safeRows - spanRows)
+            val safeW = wFrac.finiteOr(0.25f)
+            val safeH = hFrac.finiteOr(0.16f)
+            val safeX = xFrac.finiteOr(0f)
+            val safeY = yFrac.finiteOr(0f)
+            val spanCols = (safeW * safeCols).roundToInt().coerceIn(1, safeCols)
+            val spanRows = (safeH * safeRows).roundToInt().coerceIn(1, safeRows)
+            val col = (safeX * safeCols).roundToInt().coerceIn(0, safeCols - spanCols)
+            val row = (safeY * safeRows).roundToInt().coerceIn(0, safeRows - spanRows)
             return RectF(
                 col / safeCols.toFloat(),
                 row / safeRows.toFloat(),
@@ -114,10 +118,12 @@ data class SpacePageConfig(
             minWFrac: Float = 0.14f,
             minHFrac: Float = 0.08f,
         ): RectF {
-            val w = wFrac.coerceIn(minWFrac.coerceIn(0.08f, 1f), 1f)
-            val h = hFrac.coerceIn(minHFrac.coerceIn(0.05f, 1f), 1f)
-            val x = xFrac.coerceIn(0f, (1f - w).coerceAtLeast(0f))
-            val y = yFrac.coerceIn(0f, (1f - h).coerceAtLeast(0f))
+            val safeMinW = minWFrac.finiteOr(0.14f).coerceIn(0.08f, 1f)
+            val safeMinH = minHFrac.finiteOr(0.08f).coerceIn(0.05f, 1f)
+            val w = wFrac.finiteOr(safeMinW).coerceIn(safeMinW, 1f)
+            val h = hFrac.finiteOr(safeMinH).coerceIn(safeMinH, 1f)
+            val x = xFrac.finiteOr(0f).coerceIn(0f, (1f - w).coerceAtLeast(0f))
+            val y = yFrac.finiteOr(0f).coerceIn(0f, (1f - h).coerceAtLeast(0f))
             return RectF(x, y, x + w, y + h)
         }
 
@@ -139,10 +145,10 @@ data class SpacePageConfig(
 
             val occupied = Array(safeRows) { BooleanArray(safeCols) }
             for (item in occupiedItems) {
-                val cStart = (item.xFrac * safeCols).roundToInt().coerceIn(0, safeCols - 1)
-                val rStart = (item.yFrac * safeRows).roundToInt().coerceIn(0, safeRows - 1)
-                val cSpan = (item.wFrac * safeCols).roundToInt().coerceAtLeast(1)
-                val rSpan = (item.hFrac * safeRows).roundToInt().coerceAtLeast(1)
+                val cStart = (item.xFrac.finiteOr(0f) * safeCols).roundToInt().coerceIn(0, safeCols - 1)
+                val rStart = (item.yFrac.finiteOr(0f) * safeRows).roundToInt().coerceIn(0, safeRows - 1)
+                val cSpan = (item.wFrac.finiteOr(0.25f) * safeCols).roundToInt().coerceAtLeast(1)
+                val rSpan = (item.hFrac.finiteOr(0.16f) * safeRows).roundToInt().coerceAtLeast(1)
                 val cEnd = (cStart + cSpan - 1).coerceAtMost(safeCols - 1)
                 val rEnd = (rStart + rSpan - 1).coerceAtMost(safeRows - 1)
                 for (r in rStart..rEnd) {
@@ -185,10 +191,10 @@ data class SpacePageConfig(
                 for (item in page.items) {
                     val obj = JSONObject()
                         .put("id", item.id)
-                        .put("xFrac", item.xFrac.toDouble())
-                        .put("yFrac", item.yFrac.toDouble())
-                        .put("wFrac", item.wFrac.toDouble())
-                        .put("hFrac", item.hFrac.toDouble())
+                        .put("xFrac", item.xFrac.finiteOr(0f).toDouble())
+                        .put("yFrac", item.yFrac.finiteOr(0f).toDouble())
+                        .put("wFrac", item.wFrac.finiteOr(0.25f).toDouble())
+                        .put("hFrac", item.hFrac.finiteOr(0.16f).toDouble())
                     when (item) {
                         is SpaceItem.AppIcon -> {
                             obj.put("type", "app")
@@ -256,10 +262,10 @@ data class SpacePageConfig(
         private fun decodeItem(obj: JSONObject?): SpaceItem? {
             obj ?: return null
             val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-            val x = obj.optDouble("xFrac", 0.0).toFloat().coerceIn(0f, 1f)
-            val y = obj.optDouble("yFrac", 0.0).toFloat().coerceIn(0f, 1f)
-            val w = obj.optDouble("wFrac", 0.25).toFloat().coerceIn(0.05f, 1f)
-            val h = obj.optDouble("hFrac", 0.16).toFloat().coerceIn(0.05f, 1f)
+            val w = obj.optDouble("wFrac", 0.25).toFloat().finiteOr(0.25f).coerceIn(0.05f, 1f)
+            val h = obj.optDouble("hFrac", 0.16).toFloat().finiteOr(0.16f).coerceIn(0.05f, 1f)
+            val x = obj.optDouble("xFrac", 0.0).toFloat().finiteOr(0f).coerceIn(0f, (1f - w).coerceAtLeast(0f))
+            val y = obj.optDouble("yFrac", 0.0).toFloat().finiteOr(0f).coerceIn(0f, (1f - h).coerceAtLeast(0f))
             return when (obj.optString("type")) {
                 "app" -> {
                     val appKey = obj.optString("appKey", "")
@@ -294,5 +300,7 @@ data class SpacePageConfig(
                 else -> null
             }
         }
+
+        private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
     }
 }

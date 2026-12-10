@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Customizable Home screen layout configuration model (top padding, widget spacing, alignments, clock style/size, icon size, row height, margins).
+ * - Purpose: Customizable Home screen layout configuration model with hardened JSON codec (finite-float & safe per-field parsing).
  * - Used by: LauncherPrefs, HomeActivity, HomeAdapter, ClockView, MoveWidgetOverlayView, StyleFontSheetView, SettingsSheetView, SpacePageView, SearchOverlayView.
  * - Dependencies: org.json.JSONObject, android.view.Gravity.
- * - Public entries: HomeAlign, ClockStyle, HomeLayoutConfig.
+ * - Public entries: HomeAlign, ClockStyle, HomeLayoutConfig (effectiveTopPaddingDp, sanitized, toJson, fromJson).
  * - Side effects: None (pure data & JSON serialization).
  */
 package id.sanja.launcher.model
@@ -57,22 +57,30 @@ data class HomeLayoutConfig(
         return raw.coerceIn(MIN_TOP_PADDING_DP, MAX_TOP_PADDING_DP)
     }
 
-    fun sanitized(): HomeLayoutConfig = copy(
-        topPaddingDp = topPaddingDp?.coerceIn(MIN_TOP_PADDING_DP, MAX_TOP_PADDING_DP),
-        widgetBottomGapDp = widgetBottomGapDp.coerceIn(MIN_WIDGET_GAP_DP, MAX_WIDGET_GAP_DP),
-        appsAlign = if (appsAlign == HomeAlign.CENTER) HomeAlign.START else appsAlign,
-        clockTextDp = clockTextDp.coerceIn(MIN_CLOCK_TEXT_DP, MAX_CLOCK_TEXT_DP),
-        rowHeightDp = rowHeightDp.coerceIn(MIN_ROW_HEIGHT_DP, MAX_ROW_HEIGHT_DP),
-        horizontalMarginDp = horizontalMarginDp.coerceIn(MIN_HORIZONTAL_MARGIN_DP, MAX_HORIZONTAL_MARGIN_DP),
-        iconSizeDp = iconSizeDp.coerceIn(MIN_ICON_SIZE_DP, MAX_ICON_SIZE_DP),
-    )
+    fun sanitized(): HomeLayoutConfig {
+        val safeClockTextDp = if (clockTextDp.isFinite()) {
+            clockTextDp.coerceIn(MIN_CLOCK_TEXT_DP, MAX_CLOCK_TEXT_DP)
+        } else {
+            DEFAULT_CLOCK_TEXT_DP
+        }
+        return copy(
+            topPaddingDp = topPaddingDp?.coerceIn(MIN_TOP_PADDING_DP, MAX_TOP_PADDING_DP),
+            widgetBottomGapDp = widgetBottomGapDp.coerceIn(MIN_WIDGET_GAP_DP, MAX_WIDGET_GAP_DP),
+            appsAlign = if (appsAlign == HomeAlign.CENTER) HomeAlign.START else appsAlign,
+            clockTextDp = safeClockTextDp,
+            rowHeightDp = rowHeightDp.coerceIn(MIN_ROW_HEIGHT_DP, MAX_ROW_HEIGHT_DP),
+            horizontalMarginDp = horizontalMarginDp.coerceIn(MIN_HORIZONTAL_MARGIN_DP, MAX_HORIZONTAL_MARGIN_DP),
+            iconSizeDp = iconSizeDp.coerceIn(MIN_ICON_SIZE_DP, MAX_ICON_SIZE_DP),
+        )
+    }
 
     fun toJson(): JSONObject = JSONObject().apply {
+        val safeClockTextDp = if (clockTextDp.isFinite()) clockTextDp else DEFAULT_CLOCK_TEXT_DP
         if (topPaddingDp != null) put("topPaddingDp", topPaddingDp)
         put("widgetBottomGapDp", widgetBottomGapDp)
         put("clockAlign", clockAlign.name)
         put("appsAlign", appsAlign.name)
-        put("clockTextDp", clockTextDp.toDouble())
+        put("clockTextDp", safeClockTextDp.toDouble())
         put("clockStyle", clockStyle.name)
         put("rowHeightDp", rowHeightDp)
         put("horizontalMarginDp", horizontalMarginDp)
@@ -109,16 +117,18 @@ data class HomeLayoutConfig(
             if (raw.isNullOrBlank()) return HomeLayoutConfig()
             return runCatching {
                 val obj = JSONObject(raw)
+                val parsedTopPadding = when (val rawTop = obj.opt("topPaddingDp")) {
+                    is Number -> rawTop.toDouble().takeIf { it.isFinite() }?.toInt()
+                    else -> null
+                }
+                val rawClockTextDp = obj.optDouble("clockTextDp", DEFAULT_CLOCK_TEXT_DP.toDouble()).toFloat()
+                val safeClockTextDp = if (rawClockTextDp.isFinite()) rawClockTextDp else DEFAULT_CLOCK_TEXT_DP
                 HomeLayoutConfig(
-                    topPaddingDp = if (obj.has("topPaddingDp") && !obj.isNull("topPaddingDp")) {
-                        obj.getInt("topPaddingDp")
-                    } else {
-                        null
-                    },
+                    topPaddingDp = parsedTopPadding,
                     widgetBottomGapDp = obj.optInt("widgetBottomGapDp", DEFAULT_WIDGET_BOTTOM_GAP_DP),
                     clockAlign = HomeAlign.fromName(obj.optString("clockAlign", "")),
                     appsAlign = HomeAlign.fromName(obj.optString("appsAlign", "")),
-                    clockTextDp = obj.optDouble("clockTextDp", DEFAULT_CLOCK_TEXT_DP.toDouble()).toFloat(),
+                    clockTextDp = safeClockTextDp,
                     clockStyle = ClockStyle.fromName(obj.optString("clockStyle", "")),
                     rowHeightDp = obj.optInt("rowHeightDp", DEFAULT_ROW_HEIGHT_DP),
                     horizontalMarginDp = obj.optInt("horizontalMarginDp", DEFAULT_HORIZONTAL_MARGIN_DP),

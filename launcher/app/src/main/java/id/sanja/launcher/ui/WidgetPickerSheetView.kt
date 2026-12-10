@@ -1,17 +1,19 @@
 /*
  * Header Doc:
- * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, async widget preview rendering, and dismiss-safe click guards.
+ * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, bounded LRU async widget preview rendering, and lifecycle-safe executor cleanup.
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
  * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
- * - Public entries: WidgetPickerSheetView (Callbacks, isOpen, updateInsets, open, dismiss, applyLiveTheme).
- * - Side effects: Queries installed widget providers and renders preview drawables on a background executor; toggles soft keyboard.
+ * - Public entries: WidgetPickerSheetView (Callbacks, isOpen, updateInsets, open, dismiss, applyLiveTheme, release).
+ * - Side effects: Queries installed widget providers and renders preview bitmaps into a bounded 8 MB LruCache on lazily managed daemon executors; shuts down executors and evicts cache on detach/release; toggles soft keyboard.
  */
 package id.sanja.launcher.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -19,6 +21,7 @@ import android.os.Looper
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -35,7 +38,11 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.widget.WidgetHostManager
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private fun Context.dp(value: Number): Int =
     (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
@@ -78,9 +85,14 @@ class WidgetPickerSheetView(
     private val statusView: TextView
     private val recyclerView: RecyclerView
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val loaderExecutor = Executors.newSingleThreadExecutor()
-    private val previewExecutor = Executors.newFixedThreadPool(2)
-    private val previewCache = ConcurrentHashMap<String, Drawable?>()
+    private val executorLock = Any()
+    private var loaderExecutor: ExecutorService? = null
+    private var previewExecutor: ExecutorService? = null
+    private val previewCache = object : LruCache<String, Bitmap>(MAX_PREVIEW_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
+    }
+    private val failedPreviewKeys = ConcurrentHashMap.newKeySet<String>()
+    private val loadGeneration = AtomicInteger(0)
 
     private val expandedPackages = HashSet<String>()
     private var allGroups: List<WidgetHostManager.WidgetAppGroup> = emptyList()
@@ -89,6 +101,7 @@ class WidgetPickerSheetView(
     private var bottomInset = 0
     private var isLoading = false
     private var isDismissing = false
+    private var suppressSearchRebuild = false
 
     private val adapter = PickerAdapter()
 
@@ -175,7 +188,9 @@ class WidgetPickerSheetView(
                 override fun afterTextChanged(s: Editable?) {
                     val q = s?.toString().orEmpty()
                     clearBtn.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
-                    rebuildRows()
+                    if (!suppressSearchRebuild) {
+                        rebuildRows()
+                    }
                 }
             })
         }
@@ -231,23 +246,101 @@ class WidgetPickerSheetView(
         ui = palette.ui
         applyTheme()
         expandedPackages.clear()
-        searchInput.setText("")
         isLoading = true
         allGroups = emptyList()
+        suppressSearchRebuild = true
+        searchInput.setText("")
+        suppressSearchRebuild = false
         rebuildRows()
 
         visibility = View.VISIBLE
         NiagaraMotion.animateSheetEnter(this, sheet)
 
-        loaderExecutor.execute {
-            val loaded = widgetHostManager.loadGroupedWidgets()
-            mainHandler.post {
-                if (!isOpen) return@post
-                allGroups = loaded
-                isLoading = false
-                rebuildRows()
+        val gen = loadGeneration.incrementAndGet()
+        runCatching {
+            ensureLoaderExecutor().execute {
+                val loaded = widgetHostManager.loadGroupedWidgets()
+                mainHandler.post {
+                    if (gen != loadGeneration.get() || !isOpen) return@post
+                    allGroups = loaded
+                    isLoading = false
+                    rebuildRows()
+                }
             }
         }
+    }
+
+    fun release() {
+        loadGeneration.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(executorLock) {
+            loaderExecutor?.shutdownNow()
+            loaderExecutor = null
+            previewExecutor?.shutdownNow()
+            previewExecutor = null
+        }
+        previewCache.evictAll()
+        failedPreviewKeys.clear()
+        allGroups = emptyList()
+        expandedPackages.clear()
+        isLoading = false
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            adapter.submit(emptyList())
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        release()
+        super.onDetachedFromWindow()
+    }
+
+    private fun ensureLoaderExecutor(): ExecutorService = synchronized(executorLock) {
+        val current = loaderExecutor
+        if (current != null && !current.isShutdown) return current
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "widget-picker-loader").apply { isDaemon = true }
+        }.also { loaderExecutor = it }
+    }
+
+    private fun ensurePreviewExecutor(): ExecutorService = synchronized(executorLock) {
+        val current = previewExecutor
+        if (current != null && !current.isShutdown) return current
+        Executors.newFixedThreadPool(2) { runnable ->
+            Thread(runnable, "widget-picker-preview").apply { isDaemon = true }
+        }.also { previewExecutor = it }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, maxWidthPx: Int, maxHeightPx: Int): Bitmap? {
+        if (drawable is BitmapDrawable) {
+            val bmp = drawable.bitmap
+            if (bmp != null && !bmp.isRecycled) {
+                if (bmp.width <= maxWidthPx && bmp.height <= maxHeightPx) {
+                    return bmp
+                }
+                val scale = min(
+                    maxWidthPx.toFloat() / bmp.width.coerceAtLeast(1),
+                    maxHeightPx.toFloat() / bmp.height.coerceAtLeast(1),
+                )
+                val w = (bmp.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (bmp.height * scale).roundToInt().coerceAtLeast(1)
+                return runCatching { Bitmap.createScaledBitmap(bmp, w, h, true) }.getOrNull() ?: bmp
+            }
+        }
+        val rawW = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else context.dp(96)
+        val rawH = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else context.dp(96)
+        val scale = min(
+            1f,
+            min(maxWidthPx.toFloat() / rawW.coerceAtLeast(1), maxHeightPx.toFloat() / rawH.coerceAtLeast(1)),
+        )
+        val targetW = (rawW * scale).roundToInt().coerceAtLeast(1)
+        val targetH = (rawH * scale).roundToInt().coerceAtLeast(1)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, targetW, targetH)
+            drawable.draw(canvas)
+            bitmap
+        }.getOrNull()
     }
 
     fun dismiss() {
@@ -510,25 +603,37 @@ class WidgetPickerSheetView(
 
             val previewKey = "${option.providerInfo.provider.flattenToShortString()}"
             boundKey = previewKey
-            val cached = previewCache[previewKey]
-            if (cached != null) {
-                previewView.setImageDrawable(cached)
+            val cached = previewCache.get(previewKey)
+            if (cached != null && !cached.isRecycled) {
+                previewView.setImageBitmap(cached)
                 previewView.visibility = View.VISIBLE
+            } else if (previewKey in failedPreviewKeys) {
+                previewView.setImageDrawable(null)
+                previewView.visibility = View.GONE
             } else {
                 previewView.setImageDrawable(null)
                 previewView.visibility = View.INVISIBLE
-                previewExecutor.execute {
-                    val loaded = widgetHostManager.loadWidgetPreview(option.providerInfo)
-                    if (loaded != null) {
-                        previewCache[previewKey] = loaded
-                    }
-                    mainHandler.post {
-                        if (boundKey != previewKey) return@post
-                        if (loaded != null) {
-                            previewView.setImageDrawable(loaded)
-                            previewView.visibility = View.VISIBLE
+                val gen = loadGeneration.get()
+                val maxW = (resources.displayMetrics.widthPixels - context.dp(88)).coerceAtLeast(context.dp(160))
+                val maxH = context.dp(120)
+                runCatching {
+                    ensurePreviewExecutor().execute {
+                        if (gen != loadGeneration.get()) return@execute
+                        val loadedDrawable = widgetHostManager.loadWidgetPreview(option.providerInfo)
+                        val loadedBitmap = loadedDrawable?.let { drawableToBitmap(it, maxW, maxH) }
+                        if (loadedBitmap != null) {
+                            previewCache.put(previewKey, loadedBitmap)
                         } else {
-                            previewView.visibility = View.GONE
+                            failedPreviewKeys.add(previewKey)
+                        }
+                        mainHandler.post {
+                            if (gen != loadGeneration.get() || boundKey != previewKey) return@post
+                            if (loadedBitmap != null && !loadedBitmap.isRecycled) {
+                                previewView.setImageBitmap(loadedBitmap)
+                                previewView.visibility = View.VISIBLE
+                            } else {
+                                previewView.visibility = View.GONE
+                            }
                         }
                     }
                 }
@@ -605,5 +710,6 @@ class WidgetPickerSheetView(
     private companion object {
         const val TYPE_APP_HEADER = 0
         const val TYPE_WIDGET_CARD = 1
+        const val MAX_PREVIEW_CACHE_BYTES = 8 * 1024 * 1024
     }
 }

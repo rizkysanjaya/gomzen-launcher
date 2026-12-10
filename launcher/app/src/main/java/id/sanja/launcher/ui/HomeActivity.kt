@@ -4,7 +4,7 @@
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
  * - Dependencies: AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
  * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, tracks and dismisses modal Dialogs across HOME/destroy, dispatches lock/search/status-bar gestures, binds/configures/prunes/removes AppWidgets across Home and Left/Right Spaces, persists layout/widgets/spaces, launches apps/shortcuts/calendar/wallpaper/settings, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, releases widget picker executors on destroy, loads app popup shortcuts off the main thread on Dispatchers.IO, avoids redundant workspace pager/settings rebuilds, persists slider layouts on drag completion, tracks and dismisses modal Dialogs across HOME/destroy, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -70,7 +70,10 @@ import id.sanja.launcher.model.buildAllAppsRows
 import id.sanja.launcher.model.buildHomeRows
 import id.sanja.launcher.weather.WeatherRepository
 import id.sanja.launcher.widget.WidgetHostManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.UUID
@@ -146,6 +149,12 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var pendingConfigureTarget: WidgetTarget = WidgetTarget.Home
     private var pendingConfigureGridSpan: Pair<Int, Int>? = null
     private var pendingAppTarget: Triple<String, Float, Float>? = null
+    private var appPopupLoadJob: Job? = null
+    private val pendingSettingsRefresh = Runnable {
+        if (!isFinishing && !isDestroyed && ::settingsSheet.isInitialized && settingsSheet.isOpen) {
+            refreshSettingsSheet()
+        }
+    }
 
     private val widgetBindLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -295,6 +304,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        appPopupLoadJob?.cancel()
         dismissAllDialogs()
         if (::gestureController.isInitialized) {
             gestureController.cancelPending(if (::list.isInitialized) list else null)
@@ -328,6 +338,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     override fun onSearchRequested(): Boolean {
         if (::searchOverlay.isInitialized) {
+            appPopupLoadJob?.cancel()
             dismissAllDialogs()
             if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
             if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
@@ -380,6 +391,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     override fun onStop() {
+        appPopupLoadJob?.cancel()
         runCatching { unregisterReceiver(clockReceiver) }
         if (::gestureController.isInitialized) {
             gestureController.cancelPending(if (::list.isInitialized) list else null)
@@ -392,6 +404,9 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     override fun onDestroy() {
+        appPopupLoadJob?.cancel()
+        if (::settingsSheet.isInitialized) settingsSheet.removeCallbacks(pendingSettingsRefresh)
+        if (::widgetPickerSheet.isInitialized) widgetPickerSheet.release()
         dismissAllDialogs()
         if (::workspaceOverview.isInitialized) workspaceOverview.dismiss(notifyDismissed = false)
         if (::widgetHostManager.isInitialized) widgetHostManager.clearViewCache()
@@ -834,7 +849,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         } else if (currentMode == SurfaceMode.ALL_APPS) {
             homeAdapter.submit(allAppsRows, homeMode = false)
         }
-        rebuildWorkspacePages()
     }
 
     private fun setMode(newMode: SurfaceMode, scrollToTop: Boolean) {
@@ -911,24 +925,36 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openAppPopup(app: AppRepository.InstalledApp) {
+        appPopupLoadJob?.cancel()
         val favList = prefs.favorites()
         val favIdx = favList.indexOf(app.key)
         val isFav = favIdx >= 0
         val isHidden = prefs.isHidden(app.key)
-        val shortcuts = repository.shortcutsFor(app)
-        val shortcutIcons = shortcuts.map { repository.shortcutIcon(it, resources.displayMetrics.densityDpi) }
-        appPopup.show(
-            app = app,
-            displayLabel = if (isFav) resolveFavoriteLabel(app, customLabelsCache) else app.label,
-            isFavorite = isFav,
-            isHidden = isHidden,
-            canMoveUp = isFav && favIdx > 0,
-            canMoveDown = isFav && favIdx < favList.lastIndex,
-            shortcuts = shortcuts,
-            shortcutIcons = shortcutIcons,
-            palette = wallpaperTheme.palette,
-            appTypeface = appTypefaceCache,
-        )
+        val displayLabel = if (isFav) resolveFavoriteLabel(app, customLabelsCache) else app.label
+        val canMoveUp = isFav && favIdx > 0
+        val canMoveDown = isFav && favIdx < favList.lastIndex
+        val densityDpi = resources.displayMetrics.densityDpi
+
+        appPopupLoadJob = lifecycleScope.launch {
+            val (shortcuts, shortcutIcons) = withContext(Dispatchers.IO) {
+                val list = repository.shortcutsFor(app)
+                val icons = list.map { repository.shortcutIcon(it, densityDpi) }
+                list to icons
+            }
+            if (isFinishing || isDestroyed) return@launch
+            appPopup.show(
+                app = app,
+                displayLabel = displayLabel,
+                isFavorite = isFav,
+                isHidden = isHidden,
+                canMoveUp = canMoveUp,
+                canMoveDown = canMoveDown,
+                shortcuts = shortcuts,
+                shortcutIcons = shortcutIcons,
+                palette = wallpaperTheme.palette,
+                appTypeface = appTypefaceCache,
+            )
+        }
     }
 
     private fun handlePopupAction(action: AppPopupView.PopupAction) {
@@ -1826,9 +1852,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             list.post { repositionMoveHandles() }
         }
 
-        override fun onLayoutChanged(config: HomeLayoutConfig) {
+        override fun onLayoutChanged(config: HomeLayoutConfig, liveOnly: Boolean) {
             homeLayoutCache = config.sanitized()
-            prefs.setHomeLayout(homeLayoutCache)
+            if (!liveOnly) {
+                prefs.setHomeLayout(homeLayoutCache)
+            }
             applyListPadding()
             refreshAppIconSizes()
             list.post { repositionMoveHandles() }
@@ -1854,7 +1882,13 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun refreshSettingsSheet() {
+        settingsSheet.removeCallbacks(pendingSettingsRefresh)
         settingsSheet.refresh(buildSettingsState())
+    }
+
+    private fun scheduleSettingsRefresh(delayMs: Long = 200L) {
+        settingsSheet.removeCallbacks(pendingSettingsRefresh)
+        settingsSheet.postDelayed(pendingSettingsRefresh, delayMs)
     }
 
     private fun lockScreen() {
@@ -1910,9 +1944,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             openAppFont()
         }
 
-        override fun onIconSizeChanged(sizeDp: Int) {
+        override fun onIconSizeChanged(sizeDp: Int, liveOnly: Boolean) {
             homeLayoutCache = homeLayoutCache.copy(iconSizeDp = sizeDp).sanitized()
-            prefs.setHomeLayout(homeLayoutCache)
+            if (!liveOnly) {
+                prefs.setHomeLayout(homeLayoutCache)
+            }
             refreshAppIconSizes()
         }
 
@@ -1940,7 +1976,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             prefs.setShowWeather(show)
             if (show) weatherRepository.refreshIfStale()
             homeAdapter.refreshClock()
-            refreshSettingsSheet()
+            scheduleSettingsRefresh()
         }
 
         override fun onConfigureWeatherLocation() {
@@ -1950,7 +1986,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         override fun onToggleFahrenheit(fahrenheit: Boolean) {
             prefs.setUseFahrenheit(fahrenheit)
             homeAdapter.refreshClock()
-            refreshSettingsSheet()
         }
 
         override fun onToggleShowMediaPlayer(show: Boolean) {
@@ -1961,7 +1996,9 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 mediaRepository.stop()
             }
             rebuildLists()
-            refreshSettingsSheet()
+            if (!mediaRepository.isAccessGranted()) {
+                scheduleSettingsRefresh()
+            }
         }
 
         override fun onGrantMediaAccess() {
@@ -1974,13 +2011,23 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onToggleDoubleTapLock(enabled: Boolean) {
+            val hasAccessibility = LauncherAccessibilityService.isEnabled(this@HomeActivity)
+            val hadGrantRow = (prefs.doubleTapToLock() || prefs.swipeDownStatusBar()) && !hasAccessibility
             prefs.setDoubleTapToLock(enabled)
-            refreshSettingsSheet()
+            val hasGrantRow = (enabled || prefs.swipeDownStatusBar()) && !hasAccessibility
+            if (hadGrantRow != hasGrantRow) {
+                scheduleSettingsRefresh()
+            }
         }
 
         override fun onToggleSwipeDownStatusBar(enabled: Boolean) {
+            val hasAccessibility = LauncherAccessibilityService.isEnabled(this@HomeActivity)
+            val hadGrantRow = (prefs.doubleTapToLock() || prefs.swipeDownStatusBar()) && !hasAccessibility
             prefs.setSwipeDownStatusBar(enabled)
-            refreshSettingsSheet()
+            val hasGrantRow = (prefs.doubleTapToLock() || enabled) && !hasAccessibility
+            if (hadGrantRow != hasGrantRow) {
+                scheduleSettingsRefresh()
+            }
         }
 
         override fun onOpenAccessibilitySettings() {
@@ -2021,11 +2068,14 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             if (prefs.showWeather()) weatherRepository.refreshIfStale()
             if (prefs.showMediaPlayer()) mediaRepository.start()
             rebuildLists()
+            rebuildWorkspacePages()
             searchOverlay.updateApps(allApps, customLabelsCache)
             refreshSettingsSheet()
         }
 
-        override fun onDismissed() = Unit
+        override fun onDismissed() {
+            settingsSheet.removeCallbacks(pendingSettingsRefresh)
+        }
     }
 
     private fun refreshTypography() {
@@ -2096,10 +2146,12 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             if (settingsSheet.isOpen) refreshSettingsSheet()
         }
 
-        override fun onClockSizeChanged(sizeDp: Float) {
+        override fun onClockSizeChanged(sizeDp: Float, liveOnly: Boolean) {
             homeLayoutCache = homeLayoutCache.copy(clockTextDp = sizeDp).sanitized()
-            prefs.setHomeLayout(homeLayoutCache)
-            homeAdapter.notifyDataSetChanged()
+            if (!liveOnly) {
+                prefs.setHomeLayout(homeLayoutCache)
+            }
+            homeAdapter.refreshClock()
         }
 
         override fun onResetClockStyle() {

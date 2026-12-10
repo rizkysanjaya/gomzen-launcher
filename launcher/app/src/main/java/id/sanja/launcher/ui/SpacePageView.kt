@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (inside HomeWorkspacePager).
  * - Dependencies: SpacePageModel, HomeLayoutConfig, AppRepository, IconLoader, WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, Tokens, strings.xml.
  * - Public entries: SpacePageView (Callbacks, spaceId, isEditingOrDragging, updateConfig, updateApps, applyPalette, applyAppTypeface, applyAppIconSizeDp, updateInsets, enterEditMode, exitEditMode).
- * - Side effects: Renders hosted AppWidgets and app icons; tracks multi-touch drag/resize/drop gestures with wallpaper-contrasted grid guides; cleans up handlers/animators on detach; invokes HomeActivity callbacks.
+ * - Side effects: Renders hosted AppWidgets and app icons; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
  */
 package id.sanja.launcher.ui
 
@@ -110,6 +110,13 @@ class SpacePageView(
     private var bottomInset = 0
 
     private val itemViews = LinkedHashMap<String, View>()
+    private val lastWidgetSizePx = HashMap<Int, Long>()
+
+    private val scratchCanvasRect = RectF()
+    private val scratchItemRect = RectF()
+    private val scratchRawRect = RectF()
+    private val scratchFrameRect = RectF()
+    private val scratchNormalizedRect = RectF()
 
     private val dropRemovePill: TextView
     private val editBar: LinearLayout
@@ -328,6 +335,11 @@ class SpacePageView(
         gridGuideView.invalidate()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        rebindWidgetLongPress()
+    }
+
     override fun onDetachedFromWindow() {
         cancelAllPending()
         activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -348,8 +360,25 @@ class SpacePageView(
         editBar.visibility = View.GONE
         for (v in itemViews.values) {
             v.animate().cancel()
+            val hostView = (v as? ViewGroup)?.getChildAt(0) as? LauncherWidgetHostView
+            hostView?.onWidgetLongPress = null
         }
+        lastWidgetSizePx.clear()
         super.onDetachedFromWindow()
+    }
+
+    private fun rebindWidgetLongPress() {
+        for (item in config.items) {
+            if (item is SpaceItem.Widget) {
+                val container = itemViews[item.id] as? ViewGroup ?: continue
+                val hostView = container.getChildAt(0) as? LauncherWidgetHostView ?: continue
+                hostView.onWidgetLongPress = {
+                    if (editingItemId == null && draggingItem == null) {
+                        callbacks.onSpaceItemLongPress(config.id, item)
+                    }
+                }
+            }
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -400,10 +429,16 @@ class SpacePageView(
             val ib = (canvas.top + fracRect.bottom * ch).roundToInt()
             view.layout(il, it, ir, ib)
 
-            if (item is SpaceItem.Widget) {
+            if (item is SpaceItem.Widget && editingItemId != item.id) {
                 val hostView = (view as? ViewGroup)?.getChildAt(0) as? LauncherWidgetHostView
                 if (hostView != null) {
-                    widgetHostManager.updateViewSize(hostView, ir - il, ib - it)
+                    val iw = ir - il
+                    val ih = ib - it
+                    val packed = (iw.toLong() shl 32) or (ih.toLong() and 0xFFFFFFFFL)
+                    if (lastWidgetSizePx[item.appWidgetId] != packed) {
+                        lastWidgetSizePx[item.appWidgetId] = packed
+                        widgetHostManager.updateViewSize(hostView, iw, ih)
+                    }
                 }
             }
         }
@@ -610,8 +645,8 @@ class SpacePageView(
 
                 val rawX = (newLeft - canvas.left) / cw
                 val rawY = (newTop - canvas.top) / ch
-                val rawRect = RectF(rawX, rawY, rawX + item.wFrac, rawY + item.hFrac)
-                dragPreviewRect.set(normalizeRectForMode(rawRect))
+                scratchRawRect.set(rawX, rawY, rawX + item.wFrac, rawY + item.hFrac)
+                normalizeRectForModeInto(scratchRawRect, dragPreviewRect)
 
                 val nowOverRemove = y <= dropRemovePill.bottom + context.dp(20)
                 if (nowOverRemove != overDropRemove) {
@@ -685,7 +720,7 @@ class SpacePageView(
         val canvas = computeCanvasRect()
         val cw = canvas.width().coerceAtLeast(1f)
         val ch = canvas.height().coerceAtLeast(1f)
-        val framePx = RectF(
+        scratchFrameRect.set(
             canvas.left + editWorkingRect.left * cw,
             canvas.top + editWorkingRect.top * ch,
             canvas.left + editWorkingRect.right * cw,
@@ -696,7 +731,7 @@ class SpacePageView(
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = ev.getPointerId(0)
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val edge = hitTestEditHandle(framePx, ev.x, ev.y)
+                val edge = hitTestEditHandle(scratchFrameRect, ev.x, ev.y)
                 if (edge == HandleEdge.NONE) {
                     exitEditMode(commit = true)
                     return true
@@ -771,7 +806,8 @@ class SpacePageView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 activePointerId = MotionEvent.INVALID_POINTER_ID
                 if (editDragEdge != HandleEdge.NONE) {
-                    editWorkingRect.set(normalizeRectForMode(editWorkingRect))
+                    normalizeRectForModeInto(editWorkingRect, scratchNormalizedRect)
+                    editWorkingRect.set(scratchNormalizedRect)
                     editDragEdge = HandleEdge.NONE
                     requestLayout()
                     gridGuideView.invalidate()
@@ -796,41 +832,54 @@ class SpacePageView(
     }
 
     private fun normalizeRectForMode(raw: RectF): RectF {
-        return if (config.placementMode == PlacementMode.SNAP_GRID) {
-            SpacePageConfig.snapRect(
-                xFrac = raw.left,
-                yFrac = raw.top,
-                wFrac = raw.width(),
-                hFrac = raw.height(),
-                cols = config.gridCols,
-                rows = config.gridRows,
-            )
-        } else {
-            val canvas = computeCanvasRect()
-            val minW = (context.dpFloat(56) / canvas.width().coerceAtLeast(1f)).coerceIn(0.12f, 0.5f)
-            val minH = (context.dpFloat(56) / canvas.height().coerceAtLeast(1f)).coerceIn(0.08f, 0.5f)
-            SpacePageConfig.clampFreeformRect(
-                xFrac = raw.left,
-                yFrac = raw.top,
-                wFrac = raw.width(),
-                hFrac = raw.height(),
-                minWFrac = minW,
-                minHFrac = minH,
-            )
-        }
+        return normalizeRectForModeInto(raw, scratchNormalizedRect)
     }
 
-    private fun activeRectForItem(item: SpaceItem): RectF {
+    private fun normalizeRectForModeInto(raw: RectF, out: RectF): RectF {
+        if (config.placementMode == PlacementMode.SNAP_GRID) {
+            val safeCols = config.gridCols.coerceIn(SpacePageConfig.MIN_GRID_COLS, SpacePageConfig.MAX_GRID_COLS)
+            val safeRows = config.gridRows.coerceIn(SpacePageConfig.MIN_GRID_ROWS, SpacePageConfig.MAX_GRID_ROWS)
+            val spanCols = (raw.width() * safeCols).roundToInt().coerceIn(1, safeCols)
+            val spanRows = (raw.height() * safeRows).roundToInt().coerceIn(1, safeRows)
+            val col = (raw.left * safeCols).roundToInt().coerceIn(0, safeCols - spanCols)
+            val row = (raw.top * safeRows).roundToInt().coerceIn(0, safeRows - spanRows)
+            out.set(
+                col / safeCols.toFloat(),
+                row / safeRows.toFloat(),
+                (col + spanCols) / safeCols.toFloat(),
+                (row + spanRows) / safeRows.toFloat(),
+            )
+            return out
+        }
+        val canvas = computeCanvasRect()
+        val minW = (context.dpFloat(56) / canvas.width().coerceAtLeast(1f)).coerceIn(0.12f, 0.5f)
+        val minH = (context.dpFloat(56) / canvas.height().coerceAtLeast(1f)).coerceIn(0.08f, 0.5f)
+        val w = raw.width().coerceIn(minW.coerceIn(0.08f, 1f), 1f)
+        val h = raw.height().coerceIn(minH.coerceIn(0.05f, 1f), 1f)
+        val x = raw.left.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+        val y = raw.top.coerceIn(0f, (1f - h).coerceAtLeast(0f))
+        out.set(x, y, x + w, y + h)
+        return out
+    }
+
+    private fun activeRectForItem(item: SpaceItem, out: RectF = scratchItemRect): RectF {
         if (item.id == editingItemId) return editWorkingRect
-        return RectF(item.xFrac, item.yFrac, item.xFrac + item.wFrac, item.yFrac + item.hFrac)
+        out.set(item.xFrac, item.yFrac, item.xFrac + item.wFrac, item.yFrac + item.hFrac)
+        return out
     }
 
     private fun syncViews() {
         val activeIds = config.items.mapTo(HashSet()) { it.id }
+        val activeWidgetIds = config.items.filterIsInstance<SpaceItem.Widget>().mapTo(HashSet()) { it.appWidgetId }
+        lastWidgetSizePx.keys.retainAll(activeWidgetIds)
         val toRemove = itemViews.keys.filterNot { it in activeIds }
         for (id in toRemove) {
             val view = itemViews.remove(id)
-            if (view != null) removeView(view)
+            if (view != null) {
+                val hostView = (view as? ViewGroup)?.getChildAt(0) as? LauncherWidgetHostView
+                hostView?.onWidgetLongPress = null
+                removeView(view)
+            }
         }
 
         for (item in config.items) {
@@ -1018,15 +1067,17 @@ class SpacePageView(
         cancelIconHold()
     }
 
-    private fun computeCanvasRect(): RectF = computeCanvasRectForSize(width, height)
+    private fun computeCanvasRect(out: RectF = scratchCanvasRect): RectF =
+        computeCanvasRectForSize(width, height, out)
 
-    private fun computeCanvasRectForSize(w: Int, h: Int): RectF {
+    private fun computeCanvasRectForSize(w: Int, h: Int, out: RectF = scratchCanvasRect): RectF {
         val padH = context.dpFloat(16)
         val padTop = topInset + context.dpFloat(56)
         val padBottom = bottomInset + context.dpFloat(44)
         val safeW = max(w.toFloat() - padH, padH + 1f)
         val safeH = max(h.toFloat() - padBottom, padTop + 1f)
-        return RectF(padH, padTop, safeW, safeH)
+        out.set(padH, padTop, safeW, safeH)
+        return out
     }
 
     private inner class GridGuideView(context: Context) : View(context) {
@@ -1052,6 +1103,8 @@ class SpacePageView(
             color = 0xFFFFFFFF.toInt()
         }
         private val drawRect = RectF()
+        private val guideCanvasRect = RectF()
+        private val guideSnapRect = RectF()
 
         init {
             isClickable = false
@@ -1062,7 +1115,7 @@ class SpacePageView(
             val showOverlay = draggingItem != null || editingItemId != null
             if (!showOverlay || width <= 0 || height <= 0) return
 
-            val area = computeCanvasRect()
+            val area = computeCanvasRect(guideCanvasRect)
             val cw = area.width()
             val ch = area.height()
 
@@ -1101,7 +1154,7 @@ class SpacePageView(
 
             if (editingItemId != null) {
                 if (config.placementMode == PlacementMode.SNAP_GRID) {
-                    val snapped = normalizeRectForMode(editWorkingRect)
+                    val snapped = normalizeRectForModeInto(editWorkingRect, guideSnapRect)
                     drawRect.set(
                         area.left + snapped.left * cw,
                         area.top + snapped.top * ch,

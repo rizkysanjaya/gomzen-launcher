@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, custom widgets, and custom Space pages).
+ * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, custom widgets, and custom Space pages).
  * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository.
  * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem, SpacePageConfig.
- * - Public entries: LauncherPrefs (favorites, customLabels, hidden, hideFavoriteLabels, clock24Hour, clockFontId, appFontId, showWeather, useFahrenheit, weatherLocation, cachedWeather, showMediaPlayer, doubleTapToLock, swipeDownStatusBar, homeLayout, customWidgets, spacePages, reset).
- * - Side effects: Reads and writes SharedPreferences ("niagara_core").
+ * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
+ * - Side effects: Reads and asynchronously writes SharedPreferences ("niagara_core"); maintains synchronized in-memory caches for parsed preference models.
  */
 package id.sanja.launcher.data
 
@@ -22,25 +22,40 @@ import java.util.Locale
 class LauncherPrefs(context: Context) {
 
     private val prefs = context.getSharedPreferences("niagara_core", Context.MODE_PRIVATE)
+    private val cacheLock = Any()
+
+    private var favoritesCache: List<String>? = null
+    private var favoritesSetCache: Set<String>? = null
+    private var customLabelsCache: Map<String, String>? = null
+    private var hiddenCache: Set<String>? = null
+    private var homeLayoutCache: HomeLayoutConfig? = null
+    private var customWidgetsCache: List<CustomWidgetItem>? = null
+    private var spacePagesCache: List<SpacePageConfig>? = null
 
     fun ensureInitialized(defaultFavorites: List<String>) {
-        if (prefs.getBoolean(KEY_INITIALIZED, false)) return
-        saveFavorites(defaultFavorites)
-        prefs.edit().putBoolean(KEY_INITIALIZED, true).apply()
+        synchronized(cacheLock) {
+            if (prefs.getBoolean(KEY_INITIALIZED, false)) return
+            val snapshot = defaultFavorites.filter { it.isNotEmpty() }
+            favoritesCache = snapshot
+            favoritesSetCache = snapshot.toHashSet()
+            prefs.edit()
+                .putString(KEY_FAVORITES, encodeArray(snapshot))
+                .putBoolean(KEY_INITIALIZED, true)
+                .apply()
+        }
     }
 
-    fun favorites(): List<String> {
-        val raw = prefs.getString(KEY_FAVORITES, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotEmpty() } }
-        }.getOrDefault(emptyList())
+    fun favorites(): List<String> = synchronized(cacheLock) {
+        favoritesLocked()
     }
 
-    fun isFavorite(key: String): Boolean = key in favorites()
+    fun isFavorite(key: String): Boolean = synchronized(cacheLock) {
+        val set = favoritesSetCache ?: favoritesLocked().toHashSet().also { favoritesSetCache = it }
+        key in set
+    }
 
-    fun toggleFavorite(key: String): Boolean {
-        val list = favorites().toMutableList()
+    fun toggleFavorite(key: String): Boolean = synchronized(cacheLock) {
+        val list = favoritesLocked().toMutableList()
         val added = if (key in list) {
             list.removeAll { it == key }
             false
@@ -48,72 +63,77 @@ class LauncherPrefs(context: Context) {
             list.add(key)
             true
         }
-        saveFavorites(list)
-        return added
+        saveFavoritesLocked(list)
+        added
     }
 
-    fun moveFavorite(key: String, delta: Int): Boolean {
-        val list = favorites().toMutableList()
+    fun moveFavorite(key: String, delta: Int): Boolean = synchronized(cacheLock) {
+        val list = favoritesLocked().toMutableList()
         val idx = list.indexOf(key)
-        if (idx < 0) return false
+        if (idx < 0) return@synchronized false
         val target = (idx + delta).coerceIn(0, list.lastIndex)
-        if (target == idx) return false
+        if (target == idx) return@synchronized false
         list.removeAt(idx)
         list.add(target, key)
-        saveFavorites(list)
-        return true
+        saveFavoritesLocked(list)
+        true
     }
 
-    fun hidden(): Set<String> = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+    fun hidden(): Set<String> = synchronized(cacheLock) {
+        hiddenLocked()
+    }
 
-    fun isHidden(key: String): Boolean = key in hidden()
+    fun isHidden(key: String): Boolean = synchronized(cacheLock) {
+        key in hiddenLocked()
+    }
 
-    fun toggleHidden(key: String): Boolean {
-        val set = hidden().toMutableSet()
+    fun toggleHidden(key: String): Boolean = synchronized(cacheLock) {
+        val set = hiddenLocked().toMutableSet()
         val nowHidden = if (set.remove(key)) {
             false
         } else {
             set.add(key)
             true
         }
-        prefs.edit().putStringSet(KEY_HIDDEN, set).apply()
+        val frozenHidden = set.toSet()
+        hiddenCache = frozenHidden
+
+        val editor = prefs.edit().putStringSet(KEY_HIDDEN, HashSet(frozenHidden))
         if (nowHidden) {
-            val favs = favorites().filterNot { it == key }
-            saveFavorites(favs)
+            val favs = favoritesLocked().filterNot { it == key }
+            favoritesCache = favs
+            favoritesSetCache = favs.toHashSet()
+            editor.putString(KEY_FAVORITES, encodeArray(favs))
         }
-        return nowHidden
+        editor.apply()
+        nowHidden
     }
 
     fun hideFavoriteLabels(): Boolean = prefs.getBoolean(KEY_HIDE_FAV_LABELS, false)
 
-    fun customLabels(): Map<String, String> {
-        val raw = prefs.getString(KEY_CUSTOM_LABELS, null) ?: return emptyMap()
-        return runCatching {
-            val obj = JSONObject(raw)
-            val map = LinkedHashMap<String, String>(obj.length())
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = obj.optString(k).trim()
-                if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
-            }
-            map
-        }.getOrDefault(emptyMap())
+    fun customLabels(): Map<String, String> = synchronized(cacheLock) {
+        customLabelsLocked()
     }
 
-    fun customLabel(key: String): String? = customLabels()[key]
+    fun customLabel(key: String): String? = synchronized(cacheLock) {
+        customLabelsLocked()[key]
+    }
 
     fun setCustomLabel(key: String, label: String?, defaultLabel: String? = null) {
-        val map = customLabels().toMutableMap()
-        val trimmed = label?.trim().orEmpty()
-        if (trimmed.isEmpty() || (defaultLabel != null && trimmed == defaultLabel)) {
-            map.remove(key)
-        } else {
-            map[key] = trimmed
+        synchronized(cacheLock) {
+            val map = LinkedHashMap(customLabelsLocked())
+            val trimmed = label?.trim().orEmpty()
+            if (trimmed.isEmpty() || (defaultLabel != null && trimmed == defaultLabel)) {
+                map.remove(key)
+            } else {
+                map[key] = trimmed
+            }
+            val frozen: Map<String, String> = LinkedHashMap(map)
+            customLabelsCache = frozen
+            val obj = JSONObject()
+            frozen.forEach { (k, v) -> obj.put(k, v) }
+            prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
         }
-        val obj = JSONObject()
-        map.forEach { (k, v) -> obj.put(k, v) }
-        prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
     }
 
     fun setHideFavoriteLabels(hide: Boolean) {
@@ -245,82 +265,192 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putString(KEY_APP_FONT_ID, fontId.ifBlank { DEFAULT_FONT_ID }).apply()
     }
 
-    fun homeLayout(): HomeLayoutConfig =
-        HomeLayoutConfig.fromJson(prefs.getString(KEY_HOME_LAYOUT, null))
-
-    fun setHomeLayout(config: HomeLayoutConfig) {
-        prefs.edit().putString(KEY_HOME_LAYOUT, config.sanitized().toJson().toString()).apply()
+    fun homeLayout(): HomeLayoutConfig = synchronized(cacheLock) {
+        homeLayoutCache?.let { return@synchronized it }
+        HomeLayoutConfig.fromJson(prefs.getString(KEY_HOME_LAYOUT, null)).also {
+            homeLayoutCache = it
+        }
     }
 
-    fun customWidgets(): List<CustomWidgetItem> =
-        CustomWidgetItem.decodeList(prefs.getString(KEY_CUSTOM_WIDGETS, null))
+    fun setHomeLayout(config: HomeLayoutConfig) {
+        val sanitized = config.sanitized()
+        synchronized(cacheLock) {
+            homeLayoutCache = sanitized
+            prefs.edit().putString(KEY_HOME_LAYOUT, sanitized.toJson().toString()).apply()
+        }
+    }
+
+    fun customWidgets(): List<CustomWidgetItem> = synchronized(cacheLock) {
+        customWidgetsLocked()
+    }
 
     fun setCustomWidgets(items: List<CustomWidgetItem>) {
-        prefs.edit().putString(KEY_CUSTOM_WIDGETS, CustomWidgetItem.encodeList(items)).apply()
+        synchronized(cacheLock) {
+            saveCustomWidgetsLocked(items)
+        }
     }
 
     fun addCustomWidget(item: CustomWidgetItem) {
-        val list = customWidgets().filterNot { it.appWidgetId == item.appWidgetId }.toMutableList()
-        list.add(item)
-        setCustomWidgets(list)
+        synchronized(cacheLock) {
+            val list = customWidgetsLocked().filterNot { it.appWidgetId == item.appWidgetId }.toMutableList()
+            list.add(item)
+            saveCustomWidgetsLocked(list)
+        }
     }
 
     fun updateCustomWidgetHeight(appWidgetId: Int, heightDp: Int) {
-        val clamped = CustomWidgetItem.clampHeightDp(heightDp)
-        val updated = customWidgets().map {
-            if (it.appWidgetId == appWidgetId) it.copy(heightDp = clamped) else it
+        synchronized(cacheLock) {
+            val clamped = CustomWidgetItem.clampHeightDp(heightDp)
+            val updated = customWidgetsLocked().map {
+                if (it.appWidgetId == appWidgetId) it.copy(heightDp = clamped) else it
+            }
+            saveCustomWidgetsLocked(updated)
         }
-        setCustomWidgets(updated)
     }
 
-    fun moveCustomWidget(appWidgetId: Int, delta: Int): Boolean {
-        val list = customWidgets().toMutableList()
+    fun moveCustomWidget(appWidgetId: Int, delta: Int): Boolean = synchronized(cacheLock) {
+        val list = customWidgetsLocked().toMutableList()
         val index = list.indexOfFirst { it.appWidgetId == appWidgetId }
-        if (index < 0) return false
+        if (index < 0) return@synchronized false
         val target = (index + delta).coerceIn(0, list.lastIndex)
-        if (target == index) return false
+        if (target == index) return@synchronized false
         val item = list.removeAt(index)
         list.add(target, item)
-        setCustomWidgets(list)
-        return true
+        saveCustomWidgetsLocked(list)
+        true
     }
 
     fun removeCustomWidget(appWidgetId: Int) {
-        setCustomWidgets(customWidgets().filterNot { it.appWidgetId == appWidgetId })
+        synchronized(cacheLock) {
+            saveCustomWidgetsLocked(customWidgetsLocked().filterNot { it.appWidgetId == appWidgetId })
+        }
     }
 
-    fun spacePages(): List<SpacePageConfig> =
-        SpacePageConfig.decodeList(prefs.getString(KEY_SPACE_PAGES, null))
+    fun spacePages(): List<SpacePageConfig> = synchronized(cacheLock) {
+        spacePagesLocked()
+    }
 
     fun setSpacePages(pages: List<SpacePageConfig>) {
-        prefs.edit().putString(KEY_SPACE_PAGES, SpacePageConfig.encodeList(pages)).commit()
+        synchronized(cacheLock) {
+            saveSpacePagesLocked(pages)
+        }
     }
 
-    fun addSpacePage(side: SpaceSide): SpacePageConfig {
+    fun addSpacePage(side: SpaceSide): SpacePageConfig = synchronized(cacheLock) {
         val page = SpacePageConfig.newPage(side)
-        setSpacePages(spacePages() + page)
-        return page
+        saveSpacePagesLocked(spacePagesLocked() + page)
+        page
     }
 
     fun updateSpacePage(page: SpacePageConfig) {
-        val updated = spacePages().map { if (it.id == page.id) page else it }
-        setSpacePages(updated)
+        synchronized(cacheLock) {
+            val updated = spacePagesLocked().map { if (it.id == page.id) page else it }
+            saveSpacePagesLocked(updated)
+        }
     }
 
     fun removeSpacePage(spaceId: String) {
-        setSpacePages(spacePages().filterNot { it.id == spaceId })
+        synchronized(cacheLock) {
+            saveSpacePagesLocked(spacePagesLocked().filterNot { it.id == spaceId })
+        }
     }
 
     fun reset(defaultFavorites: List<String>) {
-        prefs.edit()
-            .clear()
-            .putString(KEY_FAVORITES, encodeArray(defaultFavorites))
-            .putBoolean(KEY_INITIALIZED, true)
-            .apply()
+        synchronized(cacheLock) {
+            val snapshot = defaultFavorites.filter { it.isNotEmpty() }
+            favoritesCache = snapshot
+            favoritesSetCache = snapshot.toHashSet()
+            customLabelsCache = emptyMap()
+            hiddenCache = emptySet()
+            homeLayoutCache = HomeLayoutConfig()
+            customWidgetsCache = emptyList()
+            spacePagesCache = emptyList()
+            prefs.edit()
+                .clear()
+                .putString(KEY_FAVORITES, encodeArray(snapshot))
+                .putBoolean(KEY_INITIALIZED, true)
+                .apply()
+        }
     }
 
-    private fun saveFavorites(list: List<String>) {
-        prefs.edit().putString(KEY_FAVORITES, encodeArray(list)).apply()
+    private fun favoritesLocked(): List<String> {
+        favoritesCache?.let { return it }
+        val raw = prefs.getString(KEY_FAVORITES, null)
+        val parsed = if (raw == null) {
+            emptyList()
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotEmpty() } }
+            }.getOrDefault(emptyList())
+        }
+        favoritesCache = parsed
+        favoritesSetCache = parsed.toHashSet()
+        return parsed
+    }
+
+    private fun saveFavoritesLocked(list: List<String>) {
+        val snapshot = list.filter { it.isNotEmpty() }
+        favoritesCache = snapshot
+        favoritesSetCache = snapshot.toHashSet()
+        prefs.edit().putString(KEY_FAVORITES, encodeArray(snapshot)).apply()
+    }
+
+    private fun hiddenLocked(): Set<String> {
+        hiddenCache?.let { return it }
+        val parsed = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+        hiddenCache = parsed
+        return parsed
+    }
+
+    private fun customLabelsLocked(): Map<String, String> {
+        customLabelsCache?.let { return it }
+        val raw = prefs.getString(KEY_CUSTOM_LABELS, null)
+        val parsed = if (raw == null) {
+            emptyMap()
+        } else {
+            runCatching {
+                val obj = JSONObject(raw)
+                val map = LinkedHashMap<String, String>(obj.length())
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k).trim()
+                    if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
+                }
+                map
+            }.getOrDefault(emptyMap())
+        }
+        customLabelsCache = parsed
+        return parsed
+    }
+
+    private fun customWidgetsLocked(): List<CustomWidgetItem> {
+        customWidgetsCache?.let { return it }
+        val parsed = CustomWidgetItem.decodeList(prefs.getString(KEY_CUSTOM_WIDGETS, null))
+        customWidgetsCache = parsed
+        return parsed
+    }
+
+    private fun saveCustomWidgetsLocked(items: List<CustomWidgetItem>) {
+        val snapshot = items
+            .distinctBy { it.appWidgetId }
+            .map { it.copy(heightDp = CustomWidgetItem.clampHeightDp(it.heightDp)) }
+        customWidgetsCache = snapshot
+        prefs.edit().putString(KEY_CUSTOM_WIDGETS, CustomWidgetItem.encodeList(snapshot)).apply()
+    }
+
+    private fun spacePagesLocked(): List<SpacePageConfig> {
+        spacePagesCache?.let { return it }
+        val parsed = SpacePageConfig.decodeList(prefs.getString(KEY_SPACE_PAGES, null))
+        spacePagesCache = parsed
+        return parsed
+    }
+
+    private fun saveSpacePagesLocked(pages: List<SpacePageConfig>) {
+        val snapshot = pages.toList()
+        spacePagesCache = snapshot
+        prefs.edit().putString(KEY_SPACE_PAGES, SpacePageConfig.encodeList(snapshot)).apply()
     }
 
     private fun encodeArray(list: List<String>): String =

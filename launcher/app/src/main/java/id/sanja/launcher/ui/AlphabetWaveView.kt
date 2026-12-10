@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled.
+ * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled, with zero-allocation per-frame drawing.
  * - Used by: HomeActivity.
  * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens.
  * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, hideImmediately, callbacks).
- * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; schedules auto-hide Runnable on release; requests parent disallow intercept while dragging; triggers CLOCK_TICK haptics.
+ * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; caches label strings, band metrics, and shadow layers; releases parent intercept on hide/release; triggers CLOCK_TICK haptics.
  */
 package id.sanja.launcher.ui
 
@@ -41,10 +41,31 @@ class AlphabetWaveView @JvmOverloads constructor(
     var onWaveActiveChanged: ((Boolean) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
+    private val handleTextSizePx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP,
+        Tokens.WAVE_HANDLE_TEXT_SP,
+        resources.displayMetrics,
+    )
+    private val decelerateInterpolator = DecelerateInterpolator()
 
     private var entries: List<WaveEntry> = emptyList()
+    private var entryLabels: Array<String> = emptyArray()
     private var activeMode: SurfaceMode = SurfaceMode.HOME
     private var palette: WallpaperTheme.Palette = WallpaperTheme.DARK_WALLPAPER
+
+    private var bandStartY = 0f
+    private var bandStep = 1f
+    private var bandTotalHeight = 0f
+    private var lastBandHeight = -1
+    private var lastBandPadTop = -1
+    private var lastBandPadBottom = -1
+    private var lastBandCount = -1
+
+    private var lastGlyphShadowColor = 0
+    private var lastGlyphShadowRadius = -1f
+    private var lastGlyphShadowDy = -1f
+    private var lastHandleShadowColor = 0
+    private var handleShadowSet = false
 
     private var isDragging = false
     private var activeIndex = -1
@@ -99,6 +120,8 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     fun submit(newEntries: List<WaveEntry>) {
         entries = newEntries
+        entryLabels = Array(newEntries.size) { i -> newEntries[i].symbol.toString() }
+        lastBandCount = -1
         if (!isDragging) activeIndex = -1
         invalidate()
     }
@@ -120,7 +143,11 @@ class AlphabetWaveView @JvmOverloads constructor(
         removeCallbacks(autoHideRunnable)
         fadeAnimator?.cancel()
         waveAnimator?.cancel()
-        isDragging = false
+        if (isDragging) {
+            isDragging = false
+            onWaveActiveChanged?.invoke(false)
+        }
+        parent?.requestDisallowInterceptTouchEvent(false)
         activeIndex = -1
         fadeTarget = 0f
         visibilityAlpha = 0f
@@ -148,7 +175,7 @@ class AlphabetWaveView @JvmOverloads constructor(
         }
         fadeAnimator = ValueAnimator.ofFloat(visibilityAlpha, target).apply {
             duration = durationMs
-            interpolator = DecelerateInterpolator()
+            interpolator = decelerateInterpolator
             addUpdateListener { anim ->
                 visibilityAlpha = anim.animatedValue as Float
                 invalidate()
@@ -157,34 +184,52 @@ class AlphabetWaveView @JvmOverloads constructor(
         }
     }
 
-    private fun computeBand(): BandMetrics {
+    private fun ensureBand() {
+        val count = entries.size.coerceAtLeast(1)
+        if (height == lastBandHeight &&
+            paddingTop == lastBandPadTop &&
+            paddingBottom == lastBandPadBottom &&
+            count == lastBandCount
+        ) {
+            return
+        }
+        lastBandHeight = height
+        lastBandPadTop = paddingTop
+        lastBandPadBottom = paddingBottom
+        lastBandCount = count
         val topPad = paddingTop + 16f * density
         val bottomPad = paddingBottom + Tokens.WAVE_BOTTOM_CUSHION_DP * density
         val usableHeight = (height - topPad - bottomPad).coerceAtLeast(1f)
-        val count = entries.size.coerceAtLeast(1)
-        val step = (usableHeight / count).coerceAtMost(Tokens.WAVE_MAX_STEP_DP * density)
-        val totalHeight = step * count
-        val startY = topPad + (usableHeight - totalHeight) * 0.58f
-        return BandMetrics(startY, step, totalHeight)
+        bandStep = (usableHeight / count).coerceAtMost(Tokens.WAVE_MAX_STEP_DP * density)
+        bandTotalHeight = bandStep * count
+        bandStartY = topPad + (usableHeight - bandTotalHeight) * 0.58f
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (entries.isEmpty() || height <= 0 || visibilityAlpha <= 0.005f) return
 
-        val band = computeBand()
+        ensureBand()
         val idleX = width - Tokens.LIST_INSET_END * density * 0.42f
         val bulgePx = Tokens.WAVE_BULGE_OFFSET_DP * density
         val radiusPx = Tokens.WAVE_RADIUS_DP * density
-        val baseTextSize = (band.step * 0.58f).coerceIn(Tokens.RAIL_FONT_MIN * density, Tokens.RAIL_FONT_MAX * density)
+        val baseTextSize = (bandStep * 0.58f).coerceIn(Tokens.RAIL_FONT_MIN * density, Tokens.RAIL_FONT_MAX * density)
 
         val fadedShadow = scaleAlpha(palette.shadowColor, visibilityAlpha)
-        glyphPaint.setShadowLayer(palette.shadowRadius, 0f, palette.shadowDy, fadedShadow)
-        strokeIconPaint.setShadowLayer(palette.shadowRadius, 0f, palette.shadowDy, fadedShadow)
+        if (fadedShadow != lastGlyphShadowColor ||
+            palette.shadowRadius != lastGlyphShadowRadius ||
+            palette.shadowDy != lastGlyphShadowDy
+        ) {
+            lastGlyphShadowColor = fadedShadow
+            lastGlyphShadowRadius = palette.shadowRadius
+            lastGlyphShadowDy = palette.shadowDy
+            glyphPaint.setShadowLayer(palette.shadowRadius, 0f, palette.shadowDy, fadedShadow)
+            strokeIconPaint.setShadowLayer(palette.shadowRadius, 0f, palette.shadowDy, fadedShadow)
+        }
 
         for (i in entries.indices) {
             val entry = entries[i]
-            val cy = band.startY + band.step * i + band.step / 2f
+            val cy = bandStartY + bandStep * i + bandStep / 2f
 
             val influence = if (waveProgress > 0.001f) {
                 val norm = (abs(cy - touchY) / radiusPx).coerceIn(0f, 1f)
@@ -218,7 +263,7 @@ class AlphabetWaveView @JvmOverloads constructor(
                     glyphPaint.color = color
                     glyphPaint.textSize = itemTextSize
                     val baseline = cy - (glyphPaint.descent() + glyphPaint.ascent()) / 2f
-                    canvas.drawText(entry.symbol.toString(), cx, baseline, glyphPaint)
+                    canvas.drawText(entryLabels[i], cx, baseline, glyphPaint)
                 }
             }
         }
@@ -228,11 +273,16 @@ class AlphabetWaveView @JvmOverloads constructor(
             val active = entries[activeIndex]
             val handleRadius = Tokens.WAVE_HANDLE_DIAMETER_DP * density / 2f
             val handleCx = idleX - bulgePx * waveProgress - handleRadius - 16f * density
-            val handleCy = touchY.coerceIn(band.startY, band.startY + band.totalHeight)
+            val handleCy = touchY.coerceIn(bandStartY, bandStartY + bandTotalHeight)
 
             val surfaceBase = palette.ui.surfaceElevated
             handleBgPaint.color = scaleAlpha(surfaceBase, handleFactor)
-            handleBgPaint.setShadowLayer(4f * density, 0f, 2f * density, scaleAlpha(0x44000000, handleFactor))
+            val handleShadow = scaleAlpha(0x44000000, handleFactor)
+            if (!handleShadowSet || handleShadow != lastHandleShadowColor) {
+                handleShadowSet = true
+                lastHandleShadowColor = handleShadow
+                handleBgPaint.setShadowLayer(4f * density, 0f, 2f * density, handleShadow)
+            }
             canvas.drawCircle(handleCx, handleCy, handleRadius, handleBgPaint)
 
             val contentAlpha = (255 * handleFactor).roundToInt().coerceIn(0, 255)
@@ -247,13 +297,9 @@ class AlphabetWaveView @JvmOverloads constructor(
                 }
 
                 WaveKind.LETTER -> {
-                    handleGlyphPaint.textSize = TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_SP,
-                        Tokens.WAVE_HANDLE_TEXT_SP,
-                        resources.displayMetrics,
-                    )
+                    handleGlyphPaint.textSize = handleTextSizePx
                     val baseline = handleCy - (handleGlyphPaint.descent() + handleGlyphPaint.ascent()) / 2f
-                    canvas.drawText(active.symbol.toString(), handleCx, baseline, handleGlyphPaint)
+                    canvas.drawText(entryLabels[activeIndex], handleCx, baseline, handleGlyphPaint)
                 }
             }
         }
@@ -265,11 +311,11 @@ class AlphabetWaveView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val touchStrip = Tokens.WAVE_TOUCH_STRIP_DP * density
-                val band = computeBand()
+                ensureBand()
                 val vPad = 20f * density
                 if (event.x < width - touchStrip ||
-                    event.y < band.startY - vPad ||
-                    event.y > band.startY + band.totalHeight + vPad
+                    event.y < bandStartY - vPad ||
+                    event.y > bandStartY + bandTotalHeight + vPad
                 ) {
                     return false
                 }
@@ -307,7 +353,9 @@ class AlphabetWaveView @JvmOverloads constructor(
                 } else {
                     scheduleAutoHide()
                 }
-                performClick()
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
+                }
                 return true
             }
         }
@@ -322,8 +370,8 @@ class AlphabetWaveView @JvmOverloads constructor(
     }
 
     private fun updateSelectionAt(y: Float) {
-        val band = computeBand()
-        val idx = ((y - band.startY) / band.step).toInt().coerceIn(0, entries.lastIndex)
+        ensureBand()
+        val idx = ((y - bandStartY) / bandStep).toInt().coerceIn(0, entries.lastIndex)
         if (idx != activeIndex) {
             activeIndex = idx
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -341,7 +389,7 @@ class AlphabetWaveView @JvmOverloads constructor(
         waveAnimator?.cancel()
         waveAnimator = ValueAnimator.ofFloat(waveProgress, target).apply {
             duration = 150L
-            interpolator = DecelerateInterpolator()
+            interpolator = decelerateInterpolator
             addUpdateListener { anim ->
                 waveProgress = anim.animatedValue as Float
                 invalidate()
@@ -389,12 +437,6 @@ class AlphabetWaveView @JvmOverloads constructor(
         super.performClick()
         return true
     }
-
-    private class BandMetrics(
-        val startY: Float,
-        val step: Float,
-        val totalHeight: Float,
-    )
 
     private companion object {
         const val RELEASE_HIDE_DELAY_MS = 550L

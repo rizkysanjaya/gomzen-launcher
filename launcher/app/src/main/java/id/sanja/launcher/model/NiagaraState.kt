@@ -1,15 +1,18 @@
 /*
  * Header Doc:
- * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps.
+ * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps (sorting '#' after 'Z').
  * - Used by: HomeActivity, HomeAdapter, AlphabetWaveView.
- * - Dependencies: AppRepository.InstalledApp, CustomWidgetItem, sectionOf().
+ * - Dependencies: AppRepository.InstalledApp, CustomWidgetItem, sectionOf(), sectionSortKey(), foldForSearch().
  * - Public entries: SurfaceMode, ListRow (TopPadding, ClockHeader, MediaPlayer, CustomWidget, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
  * - Side effects: None (pure functions).
  */
 package id.sanja.launcher.model
 
 import id.sanja.launcher.data.AppRepository
+import id.sanja.launcher.data.foldForSearch
 import id.sanja.launcher.data.sectionOf
+import id.sanja.launcher.data.sectionSortKey
+import java.util.Locale
 
 enum class SurfaceMode {
     HOME,
@@ -104,7 +107,13 @@ fun buildAllAppsRows(
 ): Pair<List<ListRow>, List<WaveEntry>> {
     val visible = apps
         .filter { it.key !in hiddenKeys }
-        .sortedWith(compareBy({ sectionOf(it.label) }, { it.label.lowercase() }))
+        .sortedWith(
+            compareBy(
+                { sectionSortKey(sectionOf(it.label)) },
+                { foldForSearch(it.label) },
+                { it.label.lowercase(Locale.ROOT) },
+            )
+        )
 
     val rows = ArrayList<ListRow>(visible.size + 28)
     val wave = ArrayList<WaveEntry>(30)

@@ -2,12 +2,13 @@
  * Header Doc:
  * - Purpose: Frameless Niagara-style inline Home screen media player row with rounded artwork and Canvas transport buttons.
  * - Used by: HomeAdapter (TYPE_MEDIA view holder).
- * - Dependencies: MediaState, WallpaperTheme, Tokens, strings.xml.
+ * - Dependencies: MediaState, WallpaperTheme, Tokens, strings.xml, android.util.LruCache.
  * - Public entries: MediaPlayerRowView (bind).
- * - Side effects: Loads fallback app icon via PackageManager; triggers media open/control/long-click callbacks.
+ * - Side effects: Caches fallback app icons by package name, reuses RippleDrawables and press interpolator across binds, disables button container clipping for prevBtn ripple, and triggers media open/control/long-click callbacks.
  */
 package id.sanja.launcher.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -17,11 +18,11 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -60,6 +61,19 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
     private val nextDrawable = MediaGlyphDrawable(MediaGlyphDrawable.Kind.NEXT)
     private val noteDrawable = MediaGlyphDrawable(MediaGlyphDrawable.Kind.NOTE)
 
+    private val pressInterpolator = DecelerateInterpolator()
+    private val rowRippleDrawable: RippleDrawable = rowRipple(isDark = true)
+    private val prevRippleDrawable: RippleDrawable = circleRipple(isDark = true)
+    private val playPauseRippleDrawable: RippleDrawable = circleRipple(isDark = true)
+    private val nextRippleDrawable: RippleDrawable = circleRipple(isDark = true)
+    private val fallbackArtBg: GradientDrawable = GradientDrawable().apply {
+        cornerRadius = context.dpFloat(Tokens.MEDIA_ARTWORK_RADIUS_DP)
+        setColor(0x26FFFFFF)
+    }
+    private val fallbackIconCache = object : LruCache<String, Drawable>(12) {}
+    private val missingIconPackages = HashSet<String>()
+    private var lastRippleDark: Boolean? = null
+
     init {
         isClickable = false
         isFocusable = false
@@ -76,6 +90,9 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
+            clipChildren = false
+            clipToPadding = false
+            background = rowRippleDrawable
             setPadding(pad, pad, pad, pad)
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -116,6 +133,8 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
 
         val textAndControls = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = context.dp(Tokens.MEDIA_CONTENT_GAP_DP)
             }
@@ -148,6 +167,8 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
         val controlsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -157,9 +178,9 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
             }
         }
 
-        prevBtn = buildControlButton(btnSize, iconPad, prevDrawable, context.getString(R.string.media_prev_desc))
-        playPauseBtn = buildControlButton(btnSize, iconPad, playPauseDrawable, context.getString(R.string.media_play_desc))
-        nextBtn = buildControlButton(btnSize, iconPad, nextDrawable, context.getString(R.string.media_next_desc))
+        prevBtn = buildControlButton(btnSize, iconPad, prevDrawable, prevRippleDrawable, context.getString(R.string.media_prev_desc))
+        playPauseBtn = buildControlButton(btnSize, iconPad, playPauseDrawable, playPauseRippleDrawable, context.getString(R.string.media_play_desc))
+        nextBtn = buildControlButton(btnSize, iconPad, nextDrawable, nextRippleDrawable, context.getString(R.string.media_next_desc))
 
         val gap = context.dp(Tokens.MEDIA_BUTTON_GAP_DP)
         controlsRow.addView(prevBtn)
@@ -190,7 +211,16 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
         onNext: () -> Unit,
         onLongClick: () -> Unit,
     ) {
-        rowContainer.background = rowRipple(palette.isDarkWallpaper)
+        if (lastRippleDark != palette.isDarkWallpaper) {
+            lastRippleDark = palette.isDarkWallpaper
+            val rowCsl = ColorStateList.valueOf(if (palette.isDarkWallpaper) 0x29FFFFFF else 0x1A000000)
+            val btnCsl = ColorStateList.valueOf(if (palette.isDarkWallpaper) 0x33FFFFFF else 0x22000000)
+            rowRippleDrawable.setColor(rowCsl)
+            prevRippleDrawable.setColor(btnCsl)
+            playPauseRippleDrawable.setColor(btnCsl)
+            nextRippleDrawable.setColor(btnCsl)
+            fallbackArtBg.setColor(if (palette.isDarkWallpaper) 0x26FFFFFF else 0x16000000)
+        }
         rowContainer.setOnClickListener { onOpen() }
         rowContainer.setOnLongClickListener {
             onLongClick()
@@ -206,11 +236,10 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
             artImage.visibility = View.GONE
             artImage.setImageDrawable(null)
             fallbackIcon.visibility = View.VISIBLE
-            artFrame.background = GradientDrawable().apply {
-                cornerRadius = context.dpFloat(Tokens.MEDIA_ARTWORK_RADIUS_DP)
-                setColor(if (palette.isDarkWallpaper) 0x26FFFFFF else 0x16000000)
+            if (artFrame.background !== fallbackArtBg) {
+                artFrame.background = fallbackArtBg
             }
-            val appIcon = runCatching { context.packageManager.getApplicationIcon(state.packageName) }.getOrNull()
+            val appIcon = resolveFallbackAppIcon(state.packageName)
             if (appIcon != null) {
                 fallbackIcon.setImageDrawable(appIcon)
             } else {
@@ -232,15 +261,10 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
             artistView.visibility = View.GONE
         }
 
-        val btnRippleDark = palette.isDarkWallpaper
         prevDrawable.setStyle(palette.primary, palette.shadowColor, palette.shadowRadius, palette.shadowDy)
         playPauseDrawable.kind = if (state.isPlaying) MediaGlyphDrawable.Kind.PAUSE else MediaGlyphDrawable.Kind.PLAY
         playPauseDrawable.setStyle(palette.primary, palette.shadowColor, palette.shadowRadius, palette.shadowDy)
         nextDrawable.setStyle(palette.primary, palette.shadowColor, palette.shadowRadius, palette.shadowDy)
-
-        prevBtn.background = circleRipple(btnRippleDark)
-        playPauseBtn.background = circleRipple(btnRippleDark)
-        nextBtn.background = circleRipple(btnRippleDark)
 
         prevBtn.isEnabled = state.canSkipPrev
         prevBtn.alpha = if (state.canSkipPrev) 1f else 0.34f
@@ -258,13 +282,29 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
         nextBtn.setOnClickListener { if (state.canSkipNext) onNext() }
     }
 
+    private fun resolveFallbackAppIcon(packageName: String): Drawable? {
+        if (packageName.isBlank()) return null
+        fallbackIconCache.get(packageName)?.let { return it }
+        if (packageName in missingIconPackages) return null
+        val loaded = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+        if (loaded != null) {
+            fallbackIconCache.put(packageName, loaded)
+        } else {
+            missingIconPackages.add(packageName)
+        }
+        return loaded
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun buildControlButton(
         sizePx: Int,
         padPx: Int,
         drawable: MediaGlyphDrawable,
+        rippleBg: RippleDrawable,
         desc: String,
     ): ImageView = ImageView(context).apply {
         setImageDrawable(drawable)
+        background = rippleBg
         scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = desc
         isClickable = true
@@ -280,7 +320,7 @@ class MediaPlayerRowView(context: Context) : FrameLayout(context) {
             v.animate()
                 .scaleX(target).scaleY(target)
                 .setDuration(Tokens.PRESS_DURATION_MS.toLong())
-                .setInterpolator(DecelerateInterpolator())
+                .setInterpolator(pressInterpolator)
                 .start()
             false
         }

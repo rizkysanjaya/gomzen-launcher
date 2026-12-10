@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Fetches and caches lightweight weather forecasts via Open-Meteo using device location or manual city search.
+ * - Purpose: Fetches and caches lightweight weather forecasts via Open-Meteo using serialized requests, bounded HTTPS reads, and device location or manual city search.
  * - Used by: LauncherApp (Koin), HomeActivity, HomeAdapter, WeatherDialog, LauncherPrefs.
- * - Dependencies: LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines.
- * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, formatTemp, formatTempWithUnit, conditionLabel).
- * - Side effects: Performs HTTPS network calls, reads coarse location / Geocoder, persists location and cached weather in LauncherPrefs.
+ * - Dependencies: LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
+ * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, clearCache, toDisplayTemp, formatTemp, formatTempWithUnit, conditionLabel).
+ * - Side effects: Performs bounded HTTPS network calls on Dispatchers.IO, reads coarse location / Geocoder with timeouts, persists location and cached weather in LauncherPrefs.
  */
 package id.sanja.launcher.weather
 
@@ -20,17 +20,24 @@ import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import id.sanja.launcher.data.LauncherPrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
@@ -63,7 +70,16 @@ class WeatherRepository(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val locationExecutor = Executors.newSingleThreadExecutor()
+    private val fetchMutex = Mutex()
+    private val jobLock = Any()
+    private var refreshJob: Job? = null
+
+    private val locationExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "WeatherLocation").apply { isDaemon = true }
+    }
+    private val geocoderExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "WeatherGeocoder").apply { isDaemon = true }
+    }
 
     private val _weather = MutableStateFlow(prefs.cachedWeather())
     val weather: StateFlow<WeatherSnapshot?> = _weather.asStateFlow()
@@ -76,26 +92,43 @@ class WeatherRepository(
             PackageManager.PERMISSION_GRANTED
 
     fun refreshIfStale(force: Boolean = false) {
-        if (!prefs.showWeather() || _isLoading.value) return
-        val cached = _weather.value
-        val savedLoc = prefs.weatherLocation()
-        val ageMs = if (cached != null) System.currentTimeMillis() - cached.fetchedAtMs else Long.MAX_VALUE
-        val locationMatches = cached != null && (savedLoc == null || cached.cityName == savedLoc.cityName)
-        if (!force && locationMatches && ageMs in 0 until STALE_MS) return
+        if (!prefs.showWeather()) return
+        if (!force && fetchMutex.isLocked) return
 
-        scope.launch {
-            _isLoading.value = true
-            try {
-                val target = resolveRefreshTarget(savedLoc)
-                if (target != null) {
-                    runCatching { fetchForecast(target.lat, target.lon, target.cityName) }
-                        .onSuccess { snapshot ->
-                            prefs.setCachedWeather(snapshot)
-                            _weather.value = snapshot
+        synchronized(jobLock) {
+            if (force) {
+                refreshJob?.cancel()
+            } else if (refreshJob?.isActive == true) {
+                return
+            }
+            refreshJob = scope.launch {
+                fetchMutex.withLock {
+                    if (!prefs.showWeather()) return@withLock
+                    val cached = _weather.value
+                    val savedLoc = prefs.weatherLocation()
+                    val ageMs = if (cached != null) System.currentTimeMillis() - cached.fetchedAtMs else Long.MAX_VALUE
+                    val locationMatches = cached != null && (savedLoc == null || cached.cityName == savedLoc.cityName)
+                    if (!force && locationMatches && ageMs in 0 until STALE_MS) return@withLock
+
+                    _isLoading.value = true
+                    try {
+                        val (target, shouldPersistTarget) = resolveRefreshTarget(savedLoc)
+                        if (target != null && isActive) {
+                            runCatching { fetchForecast(target.lat, target.lon, target.cityName) }
+                                .onSuccess { snapshot ->
+                                    if (isActive) {
+                                        if (shouldPersistTarget) {
+                                            prefs.setWeatherLocation(target)
+                                        }
+                                        prefs.setCachedWeather(snapshot)
+                                        _weather.value = snapshot
+                                    }
+                                }
                         }
+                    } finally {
+                        _isLoading.value = false
+                    }
                 }
-            } finally {
-                _isLoading.value = false
             }
         }
     }
@@ -105,32 +138,39 @@ class WeatherRepository(
         if (trimmed.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("City query is empty"))
         }
-        _isLoading.value = true
-        try {
-            val encoded = URLEncoder.encode(trimmed, "UTF-8")
-            val geoJson = httpGet(
-                "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json",
-            )
-            val results = JSONObject(geoJson).optJSONArray("results")
-            if (results == null || results.length() == 0) {
-                return@withContext Result.failure(CityNotFoundException())
+        synchronized(jobLock) { refreshJob?.cancel() }
+        fetchMutex.withLock {
+            _isLoading.value = true
+            try {
+                val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                val geoJson = httpGet(
+                    "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json",
+                )
+                val results = JSONObject(geoJson).optJSONArray("results")
+                if (results == null || results.length() == 0) {
+                    return@withLock Result.failure(CityNotFoundException())
+                }
+                val first = results.getJSONObject(0)
+                val lat = first.getDouble("latitude")
+                val lon = first.getDouble("longitude")
+                if (!lat.isFinite() || !lon.isFinite()) {
+                    return@withLock Result.failure(CityNotFoundException())
+                }
+                val cityName = first.optString("name", trimmed).ifBlank { trimmed }
+
+                val location = WeatherLocation(lat = lat, lon = lon, cityName = cityName, isManual = true)
+                val snapshot = fetchForecast(lat, lon, cityName)
+                prefs.setWeatherLocation(location)
+                prefs.setCachedWeather(snapshot)
+                _weather.value = snapshot
+                Result.success(snapshot)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                _isLoading.value = false
             }
-            val first = results.getJSONObject(0)
-            val lat = first.getDouble("latitude")
-            val lon = first.getDouble("longitude")
-            val cityName = first.optString("name", trimmed).ifBlank { trimmed }
-
-            val location = WeatherLocation(lat = lat, lon = lon, cityName = cityName, isManual = true)
-            prefs.setWeatherLocation(location)
-
-            val snapshot = fetchForecast(lat, lon, cityName)
-            prefs.setCachedWeather(snapshot)
-            _weather.value = snapshot
-            Result.success(snapshot)
-        } catch (t: Throwable) {
-            Result.failure(t)
-        } finally {
-            _isLoading.value = false
         }
     }
 
@@ -138,35 +178,41 @@ class WeatherRepository(
         if (!hasLocationPermission()) {
             return@withContext Result.failure(SecurityException("Missing location permission"))
         }
-        _isLoading.value = true
-        try {
-            val loc = resolveDeviceLocation()
-                ?: return@withContext Result.failure(LocationUnavailableException())
-            val city = reverseGeocodeCity(loc.latitude, loc.longitude)
-            val saved = WeatherLocation(
-                lat = loc.latitude,
-                lon = loc.longitude,
-                cityName = city,
-                isManual = false,
-            )
-            prefs.setWeatherLocation(saved)
-            val snapshot = fetchForecast(saved.lat, saved.lon, saved.cityName)
-            prefs.setCachedWeather(snapshot)
-            _weather.value = snapshot
-            Result.success(snapshot)
-        } catch (t: Throwable) {
-            Result.failure(t)
-        } finally {
-            _isLoading.value = false
+        synchronized(jobLock) { refreshJob?.cancel() }
+        fetchMutex.withLock {
+            _isLoading.value = true
+            try {
+                val loc = resolveDeviceLocation()
+                    ?: return@withLock Result.failure(LocationUnavailableException())
+                val city = reverseGeocodeCity(loc.latitude, loc.longitude)
+                val saved = WeatherLocation(
+                    lat = loc.latitude,
+                    lon = loc.longitude,
+                    cityName = city,
+                    isManual = false,
+                )
+                val snapshot = fetchForecast(saved.lat, saved.lon, saved.cityName)
+                prefs.setWeatherLocation(saved)
+                prefs.setCachedWeather(snapshot)
+                _weather.value = snapshot
+                Result.success(snapshot)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                _isLoading.value = false
+            }
         }
     }
 
     fun clearCache() {
+        prefs.setCachedWeather(null)
         _weather.value = null
     }
 
-    private suspend fun resolveRefreshTarget(saved: WeatherLocation?): WeatherLocation? {
-        if (saved != null && saved.isManual) return saved
+    private suspend fun resolveRefreshTarget(saved: WeatherLocation?): Pair<WeatherLocation?, Boolean> {
+        if (saved != null && saved.isManual) return saved to false
         if (hasLocationPermission()) {
             val deviceLoc = resolveDeviceLocation()
             if (deviceLoc != null) {
@@ -176,10 +222,10 @@ class WeatherRepository(
                     lon = deviceLoc.longitude,
                     cityName = city,
                     isManual = false,
-                ).also { prefs.setWeatherLocation(it) }
+                ) to true
             }
         }
-        return saved
+        return saved to false
     }
 
     @SuppressLint("MissingPermission")
@@ -242,7 +288,7 @@ class WeatherRepository(
         if (!Geocoder.isPresent()) return DEFAULT_LOCAL_NAME
         val geocoder = Geocoder(context, Locale.getDefault())
         val address: Address? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            withTimeoutOrNull(3_000L) {
+            withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
                 suspendCancellableCoroutine { cont ->
                     runCatching {
                         geocoder.getFromLocation(lat, lon, 1) { list ->
@@ -254,8 +300,18 @@ class WeatherRepository(
                 }
             }
         } else {
-            @Suppress("DEPRECATION")
-            runCatching { geocoder.getFromLocation(lat, lon, 1)?.firstOrNull() }.getOrNull()
+            withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
+                suspendCancellableCoroutine { cont ->
+                    val future = geocoderExecutor.submit {
+                        @Suppress("DEPRECATION")
+                        val result = runCatching {
+                            geocoder.getFromLocation(lat, lon, 1)?.firstOrNull()
+                        }.getOrNull()
+                        if (cont.isActive) cont.resume(result)
+                    }
+                    cont.invokeOnCancellation { future.cancel(true) }
+                }
+            }
         }
         return address?.locality?.takeIf { it.isNotBlank() }
             ?: address?.subAdminArea?.takeIf { it.isNotBlank() }
@@ -304,12 +360,35 @@ class WeatherRepository(
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
+                runCatching { conn.errorStream?.close() }
                 throw IllegalStateException("HTTP $code from weather service")
             }
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            val contentLength = conn.contentLengthLong
+            if (contentLength > MAX_RESPONSE_BYTES) {
+                throw IllegalStateException("Weather response too large: $contentLength bytes")
+            }
+            return conn.inputStream.use { input ->
+                readBoundedUtf8(input, MAX_RESPONSE_BYTES)
+            }
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("Weather response exceeded $maxBytes bytes")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 
     class CityNotFoundException : Exception("City not found")
@@ -320,11 +399,14 @@ class WeatherRepository(
         private const val STALE_MS = 30 * 60 * 1000L
         private const val HTTP_TIMEOUT_MS = 8_000
         private const val LOCATION_TIMEOUT_MS = 6_000L
+        private const val GEOCODER_TIMEOUT_MS = 3_000L
+        private const val MAX_RESPONSE_BYTES = 512 * 1024
         private const val DEFAULT_LOCAL_NAME = "Local"
 
         fun toDisplayTemp(tempC: Double, useFahrenheit: Boolean): Int {
+            if (!tempC.isFinite()) return 0
             val value = if (useFahrenheit) tempC * 9.0 / 5.0 + 32.0 else tempC
-            return value.roundToInt()
+            return if (value.isFinite()) value.roundToInt() else 0
         }
 
         fun formatTemp(tempC: Double, useFahrenheit: Boolean): String =

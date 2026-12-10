@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Custom Paint-drawn clock supporting Inline and Stacked styles, custom project fonts (defaulting to archia-regular), and dynamic text sizing.
+ * - Purpose: Custom Paint-drawn clock supporting Inline and Stacked styles, custom project fonts (defaulting to archia-regular), dynamic text sizing, and cached glyph metrics for zero-allocation draws.
  * - Used by: HomeAdapter, StyleFontSheetView.
  * - Dependencies: Tokens, WallpaperTheme, LauncherFonts, ClockStyle, HomeAlign.
- * - Public entries: ClockView (setTime, setTextSizeDp, setClockTypeface, setClockStyle, applyPalette).
- * - Side effects: Triggers requestLayout()/invalidate() when time string, style, typeface, size, or palette changes.
+ * - Public entries: ClockView (setTime, setTextSizeDp, setClockTypeface, setClockStyle, applyPalette, applySolidColor).
+ * - Side effects: Caches parsed stacked lines and text bounds when text/style/size/typeface change; triggers requestLayout()/invalidate() on state changes.
  */
 package id.sanja.launcher.ui
 
@@ -34,6 +34,15 @@ class ClockView(context: Context) : View(context) {
     private var clockStyle: ClockStyle = ClockStyle.INLINE
     private var clockAlign: HomeAlign = HomeAlign.START
 
+    private var metricsDirty = true
+    private var cachedHourLine: String = "00"
+    private var cachedMinuteLine: String = "00"
+    private var cachedW1: Int = 0
+    private var cachedW2: Int = 0
+    private var cachedH1: Int = 1
+    private var cachedH2: Int = 1
+    private var cachedGap: Int = 0
+
     init {
         val padH = (Tokens.CLOCK_PAD_H * density + 0.5f).toInt()
         val padV = (Tokens.CLOCK_PAD_V * density + 0.5f).toInt()
@@ -44,6 +53,7 @@ class ClockView(context: Context) : View(context) {
         if (timeText == text) return
         timeText = text
         contentDescription = text
+        metricsDirty = true
         requestLayout()
         invalidate()
     }
@@ -52,6 +62,7 @@ class ClockView(context: Context) : View(context) {
         val targetPx = sizeDp * density
         if (paint.textSize == targetPx) return
         paint.textSize = targetPx
+        metricsDirty = true
         requestLayout()
         invalidate()
     }
@@ -59,14 +70,19 @@ class ClockView(context: Context) : View(context) {
     fun setClockTypeface(tf: Typeface) {
         if (paint.typeface === tf) return
         paint.typeface = tf
+        metricsDirty = true
         requestLayout()
         invalidate()
     }
 
     fun setClockStyle(style: ClockStyle, align: HomeAlign = HomeAlign.START) {
         if (clockStyle == style && clockAlign == align) return
+        val styleChanged = clockStyle != style
         clockStyle = style
         clockAlign = align
+        if (styleChanged) {
+            metricsDirty = true
+        }
         requestLayout()
         invalidate()
     }
@@ -83,12 +99,30 @@ class ClockView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun stackedLines(): Pair<String, String> {
-        val raw = timeText.ifEmpty { "00:00" }
-        val parts = raw.split(":")
-        val h = parts.getOrNull(0)?.trim().orEmpty().padStart(2, '0')
-        val m = parts.getOrNull(1)?.trim().orEmpty().padStart(2, '0')
-        return h to m
+    private fun ensureMetrics() {
+        if (!metricsDirty) return
+        metricsDirty = false
+        if (clockStyle == ClockStyle.STACKED) {
+            val raw = timeText.ifEmpty { "00:00" }
+            val colon = raw.indexOf(':')
+            val hRaw = if (colon >= 0) raw.substring(0, colon).trim() else raw.trim()
+            val mRaw = if (colon >= 0) raw.substring(colon + 1).trim() else ""
+            cachedHourLine = hRaw.padStart(2, '0')
+            cachedMinuteLine = mRaw.padStart(2, '0')
+            cachedW1 = measureGlyphLine(cachedHourLine, line1Bounds)
+            cachedW2 = measureGlyphLine(cachedMinuteLine, line2Bounds)
+            cachedH1 = line1Bounds.height().coerceAtLeast(1)
+            cachedH2 = line2Bounds.height().coerceAtLeast(1)
+            cachedGap = (maxOf(cachedH1, cachedH2) * 0.14f).toInt().coerceAtLeast((3f * density).toInt())
+        } else {
+            if (timeText.isNotEmpty()) {
+                cachedW1 = measureGlyphLine(timeText, line1Bounds)
+            } else {
+                paint.getTextBounds("00:00", 0, 5, line1Bounds)
+                cachedW1 = 0
+            }
+            cachedH1 = line1Bounds.height().coerceAtLeast(1)
+        }
     }
 
     private fun measureGlyphLine(text: String, outBounds: Rect): Int {
@@ -100,15 +134,10 @@ class ClockView(context: Context) : View(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        ensureMetrics()
         if (clockStyle == ClockStyle.STACKED) {
-            val (h, m) = stackedLines()
-            val w1 = measureGlyphLine(h, line1Bounds)
-            val w2 = measureGlyphLine(m, line2Bounds)
-            val h1 = line1Bounds.height().coerceAtLeast(1)
-            val h2 = line2Bounds.height().coerceAtLeast(1)
-            val gap = (maxOf(h1, h2) * 0.14f).toInt().coerceAtLeast((3f * density).toInt())
-            val desiredW = maxOf(w1, w2) + paddingLeft + paddingRight
-            val desiredH = h1 + gap + h2 + paddingTop + paddingBottom
+            val desiredW = maxOf(cachedW1, cachedW2) + paddingLeft + paddingRight
+            val desiredH = cachedH1 + cachedGap + cachedH2 + paddingTop + paddingBottom
             setMeasuredDimension(
                 resolveSize(desiredW, widthMeasureSpec),
                 resolveSize(desiredH, heightMeasureSpec),
@@ -116,11 +145,8 @@ class ClockView(context: Context) : View(context) {
             return
         }
 
-        val sample = if (timeText.isNotEmpty()) timeText else "00:00"
-        val textW = if (timeText.isEmpty()) 0 else measureGlyphLine(sample, line1Bounds)
-        if (timeText.isEmpty()) paint.getTextBounds("00:00", 0, 5, line1Bounds)
-        val desiredW = textW + paddingLeft + paddingRight
-        val desiredH = line1Bounds.height().coerceAtLeast(1) + paddingTop + paddingBottom
+        val desiredW = cachedW1 + paddingLeft + paddingRight
+        val desiredH = cachedH1 + paddingTop + paddingBottom
         setMeasuredDimension(
             resolveSize(desiredW, widthMeasureSpec),
             resolveSize(desiredH, heightMeasureSpec),
@@ -130,27 +156,21 @@ class ClockView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (timeText.isEmpty()) return
+        ensureMetrics()
 
         if (clockStyle == ClockStyle.STACKED) {
-            val (h, m) = stackedLines()
-            val w1 = measureGlyphLine(h, line1Bounds)
-            val w2 = measureGlyphLine(m, line2Bounds)
-            val h1 = line1Bounds.height().coerceAtLeast(1)
-            val h2 = line2Bounds.height().coerceAtLeast(1)
-            val gap = (maxOf(h1, h2) * 0.14f).toInt().coerceAtLeast((3f * density).toInt())
-            val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(maxOf(w1, w2))
+            val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(maxOf(cachedW1, cachedW2))
 
-            val x1 = alignedX(contentW, w1, line1Bounds)
+            val x1 = alignedX(contentW, cachedW1, line1Bounds)
             val y1 = (paddingTop - line1Bounds.top).toFloat()
-            canvas.drawText(h, x1, y1, paint)
+            canvas.drawText(cachedHourLine, x1, y1, paint)
 
-            val x2 = alignedX(contentW, w2, line2Bounds)
-            val y2 = (paddingTop + h1 + gap - line2Bounds.top).toFloat()
-            canvas.drawText(m, x2, y2, paint)
+            val x2 = alignedX(contentW, cachedW2, line2Bounds)
+            val y2 = (paddingTop + cachedH1 + cachedGap - line2Bounds.top).toFloat()
+            canvas.drawText(cachedMinuteLine, x2, y2, paint)
             return
         }
 
-        measureGlyphLine(timeText, line1Bounds)
         val x = paddingLeft.toFloat() + (-line1Bounds.left).coerceAtLeast(0)
         val y = (paddingTop - line1Bounds.top).toFloat()
         canvas.drawText(timeText, x, y, paint)

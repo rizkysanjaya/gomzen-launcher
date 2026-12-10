@@ -4,7 +4,7 @@
  * - Used by: HomeActivity.
  * - Dependencies: WallpaperTheme, Tokens, ValueAnimator, OverScroller, VelocityTracker, ViewConfiguration.
  * - Public entries: HomeWorkspacePager (isPagingBlocked, onPageChanged, currentPageIndex, setPages, scrollToPage, applyPalette, updateBottomInset).
- * - Side effects: Intercepts horizontal drags with multi-touch/fling support, recycles VelocityTracker on end/detach, and reveals/fades page indicator dots.
+ * - Side effects: Short-circuits identical page sets without view teardown, intercepts horizontal drags with multi-touch/fling support, recycles VelocityTracker on end/detach, and reveals/fades page indicator dots with zero per-frame allocations.
  */
 package id.sanja.launcher.ui
 
@@ -33,6 +33,7 @@ class HomeWorkspacePager(context: Context) : ViewGroup(context) {
     private val touchSlop = viewConfig.scaledTouchSlop.toFloat()
     private val minFlingVelocity = viewConfig.scaledMinimumFlingVelocity.coerceAtLeast((300f * density).toInt())
     private val scroller = OverScroller(context, DecelerateInterpolator())
+    private val indicatorInterpolator = DecelerateInterpolator()
 
     private var velocityTracker: VelocityTracker? = null
     private var isDragging = false
@@ -78,7 +79,25 @@ class HomeWorkspacePager(context: Context) : ViewGroup(context) {
 
     fun setPages(pages: List<View>, homeIndex: Int, targetPageIndex: Int) {
         val target = targetPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-        this.homeIndex = homeIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val clampedHome = homeIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+
+        var samePages = childCount == pages.size && this.homeIndex == clampedHome
+        if (samePages) {
+            for (i in 0 until childCount) {
+                if (getChildAt(i) !== pages[i]) {
+                    samePages = false
+                    break
+                }
+            }
+        }
+        if (samePages) {
+            if (target != currentPageIndex) {
+                scrollToPage(target, smooth = false)
+            }
+            return
+        }
+
+        this.homeIndex = clampedHome
         val prevIndex = currentPageIndex
         currentPageIndex = target
         scroller.abortAnimation()
@@ -167,20 +186,20 @@ class HomeWorkspacePager(context: Context) : ViewGroup(context) {
     private fun drawPageIndicators(canvas: Canvas) {
         if (childCount <= 1 || width <= 0 || height <= 0 || indicatorAlpha <= 0.01f) return
         val dotRadius = 3.2f * density
+        val dotDiameter = dotRadius * 2f
         val homeWidth = 14f * density
         val gap = 9f * density
         val centerY = height - bottomInset - 14f * density
 
-        val widths = FloatArray(childCount) { i ->
-            if (i == homeIndex) homeWidth else dotRadius * 2f
-        }
-        val totalW = widths.sum() + gap * (childCount - 1)
+        val hasHome = homeIndex in 0 until childCount
+        val totalW = (if (hasHome) homeWidth + dotDiameter * (childCount - 1) else dotDiameter * childCount) +
+            gap * (childCount - 1)
         var x = width / 2f - totalW / 2f + scrollX
 
         val scrollProgress = if (width > 0) (scrollX.toFloat() / width).coerceIn(0f, (childCount - 1).toFloat()) else 0f
 
         for (i in 0 until childCount) {
-            val w = widths[i]
+            val w = if (i == homeIndex) homeWidth else dotDiameter
             val selectedFactor = (1f - abs(scrollProgress - i)).coerceIn(0f, 1f)
             dotPaint.color = if (selectedFactor > 0.5f) primaryDotColor else mutedDotColor
             val baseAlpha = (110 + (145 * selectedFactor).toInt()).coerceIn(90, 255)
@@ -232,7 +251,7 @@ class HomeWorkspacePager(context: Context) : ViewGroup(context) {
         indicatorAnimator?.cancel()
         indicatorAnimator = ValueAnimator.ofFloat(indicatorAlpha, target).apply {
             duration = durationMs
-            interpolator = DecelerateInterpolator()
+            interpolator = indicatorInterpolator
             addUpdateListener { anim ->
                 indicatorAlpha = anim.animatedValue as Float
                 invalidate()

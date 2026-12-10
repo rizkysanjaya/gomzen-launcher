@@ -2,9 +2,9 @@
  * Header Doc:
  * - Purpose: Floating pull-to-confirm circular badge with progress ring for Status Bar pull gesture, styled using system Light/Dark UiTheme tokens.
  * - Used by: HomeActivity (driven by HomeGestureController pull callbacks).
- * - Dependencies: WallpaperTheme, UiTheme, Tokens, strings.xml, ValueAnimator, Canvas.
+ * - Dependencies: WallpaperTheme, UiTheme, Tokens, ValueAnimator, Canvas.
  * - Public entries: PullConfirmIndicatorView (PullAction, updateInsets, applyPalette, updatePull, finishPull, hideImmediately).
- * - Side effects: Animates badge scale, retraction progress, and alpha; updates contentDescription.
+ * - Side effects: Animates badge scale, retraction progress, and alpha with cancel-safe dismissal and detach animator cleanup.
  */
 package id.sanja.launcher.ui
 
@@ -13,13 +13,11 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import id.sanja.launcher.R
 
 class PullConfirmIndicatorView(context: Context) : View(context) {
 
@@ -40,6 +38,7 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
 
     private var popAnimator: ValueAnimator? = null
     private var dismissAnimator: ValueAnimator? = null
+    private val decelerateInterpolator = DecelerateInterpolator()
 
     private val shadowOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -110,11 +109,6 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
             animatePop(floatArrayOf(popScale, 1f), 120L)
         }
 
-        contentDescription = context.getString(
-            when (action) {
-                PullAction.STATUS_BAR -> if (armed) R.string.pull_status_bar_armed_desc else R.string.pull_status_bar_desc
-            },
-        )
         invalidate()
     }
 
@@ -130,7 +124,7 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
 
         dismissAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (confirmed) 140L else 180L
-            interpolator = DecelerateInterpolator()
+            interpolator = decelerateInterpolator
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
                 if (confirmed) {
@@ -143,16 +137,34 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    resetAndHide()
-                }
+                private var cancelled = false
 
                 override fun onAnimationCancel(animation: Animator) {
-                    dismissAnimator = null
+                    cancelled = true
+                    if (dismissAnimator === animation) {
+                        dismissAnimator = null
+                    }
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (dismissAnimator === animation) {
+                        dismissAnimator = null
+                    }
+                    if (!cancelled) {
+                        resetAndHide()
+                    }
                 }
             })
             start()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        popAnimator?.cancel()
+        popAnimator = null
+        dismissAnimator?.cancel()
+        dismissAnimator = null
+        super.onDetachedFromWindow()
     }
 
     fun hideImmediately() {
@@ -175,7 +187,7 @@ class PullConfirmIndicatorView(context: Context) : View(context) {
         popAnimator?.cancel()
         popAnimator = ValueAnimator.ofFloat(*values).apply {
             duration = durationMs
-            interpolator = DecelerateInterpolator()
+            interpolator = decelerateInterpolator
             addUpdateListener { anim ->
                 popScale = anim.animatedValue as Float
                 invalidate()

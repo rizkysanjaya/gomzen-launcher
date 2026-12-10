@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
  * - Dependencies: HomeLayoutConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: MoveWidgetOverlayView (Callbacks, isOpen, updateInsets, open, applyLiveTheme, repositionHandles, dismiss).
- * - Side effects: Animates resize handles and floating controls; requests parent disallow-intercept during drag and mutates HomeLayoutConfig callbacks on live drag/commit/reset.
+ * - Side effects: Animates resize handles and floating controls; requests parent disallow-intercept during drag and emits live-only slider ticks vs commit-on-release callbacks for HomeLayoutConfig persistence.
  */
 package id.sanja.launcher.ui
 
@@ -48,7 +48,7 @@ class MoveWidgetOverlayView(
     interface Callbacks {
         fun onTopPaddingChanged(topPaddingDp: Int?, liveOnly: Boolean)
         fun onWidgetGapChanged(widgetGapDp: Int, liveOnly: Boolean)
-        fun onLayoutChanged(config: HomeLayoutConfig)
+        fun onLayoutChanged(config: HomeLayoutConfig, liveOnly: Boolean)
         fun onOpenClockStyle()
         fun onOpenAppFont()
         fun onResetAll()
@@ -307,7 +307,7 @@ class MoveWidgetOverlayView(
                         ui = ui,
                     ) { newAlign ->
                         currentConfig = currentConfig.copy(clockAlign = newAlign)
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = false)
                         rebuildControlsCard()
                     },
                 )
@@ -320,7 +320,7 @@ class MoveWidgetOverlayView(
                         topGapDp = 6,
                     ) { newAlign ->
                         currentConfig = currentConfig.copy(appsAlign = newAlign)
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = false)
                         rebuildControlsCard()
                     },
                 )
@@ -353,9 +353,9 @@ class MoveWidgetOverlayView(
                         minDp = min,
                         maxDp = max,
                         ui = ui,
-                    ) { newDp ->
+                    ) { newDp, liveOnly ->
                         currentConfig = currentConfig.copy(clockTextDp = newDp.toFloat())
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
                 controlsCard.addView(
@@ -386,9 +386,9 @@ class MoveWidgetOverlayView(
                         minDp = HomeLayoutConfig.MIN_ICON_SIZE_DP,
                         maxDp = HomeLayoutConfig.MAX_ICON_SIZE_DP,
                         ui = ui,
-                    ) { newDp ->
+                    ) { newDp, liveOnly ->
                         currentConfig = currentConfig.copy(iconSizeDp = newDp)
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
                 controlsCard.addView(
@@ -399,9 +399,9 @@ class MoveWidgetOverlayView(
                         maxDp = HomeLayoutConfig.MAX_ROW_HEIGHT_DP,
                         ui = ui,
                         topGapDp = 4,
-                    ) { newDp ->
+                    ) { newDp, liveOnly ->
                         currentConfig = currentConfig.copy(rowHeightDp = newDp)
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
             }
@@ -413,9 +413,9 @@ class MoveWidgetOverlayView(
                         minDp = HomeLayoutConfig.MIN_HORIZONTAL_MARGIN_DP,
                         maxDp = HomeLayoutConfig.MAX_HORIZONTAL_MARGIN_DP,
                         ui = ui,
-                    ) { newDp ->
+                    ) { newDp, liveOnly ->
                         currentConfig = currentConfig.copy(horizontalMarginDp = newDp)
-                        callbacks.onLayoutChanged(currentConfig)
+                        callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
             }
@@ -517,7 +517,7 @@ class MoveWidgetOverlayView(
         ui: UiTheme.Palette,
         label: String? = null,
         topGapDp: Int = 0,
-        onChange: (Int) -> Unit,
+        onChange: (Int, Boolean) -> Unit,
     ): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -555,7 +555,11 @@ class MoveWidgetOverlayView(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             onValueChanged = { v ->
                 readout.text = "${v}dp"
-                onChange(v)
+                onChange(v, true)
+            }
+            onDragFinished = { v ->
+                readout.text = "${v}dp"
+                onChange(v, false)
             }
         }
         row.addView(slider)

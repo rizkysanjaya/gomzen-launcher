@@ -4,7 +4,7 @@
  * - Used by: SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, pickers, dialogs, and overview.
  * - Dependencies: UiTheme, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.view.*, android.widget.*.
  * - Public entries: NiagaraSwitchView, NiagaraSliderView, NiagaraChrome.
- * - Side effects: Animates custom switch thumb/track state and handles touch drag scrubbing on NiagaraSliderView.
+ * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach) and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
  */
 package id.sanja.launcher.ui
 
@@ -77,6 +77,12 @@ class NiagaraSwitchView(context: Context) : View(context) {
             }
             start()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -213,8 +219,17 @@ class NiagaraSliderView(context: Context) : View(context) {
         canvas.drawCircle(thumbX, cy, thumbR * 0.45f, thumbRingPaint)
     }
 
+    override fun onDetachedFromWindow() {
+        if (dragging) {
+            dragging = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        super.onDetachedFromWindow()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
         val d = resources.displayMetrics.density
         val padX = 11f * d
         val usableW = (width - 2f * padX).coerceAtLeast(1f)
@@ -227,15 +242,25 @@ class NiagaraSliderView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return false
                 updateFromX(event.x, padX, usableW)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                if (!dragging) return false
                 dragging = false
                 updateFromX(event.x, padX, usableW)
                 invalidate()
                 onDragFinished?.invoke(value)
                 parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    dragging = false
+                    invalidate()
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
                 return true
             }
         }
