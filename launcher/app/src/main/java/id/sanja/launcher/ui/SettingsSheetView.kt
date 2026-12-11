@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -92,6 +92,8 @@ class SettingsSheetView(
         fun onToggleFavorite(app: AppRepository.InstalledApp)
         fun onRenameFavorite(app: AppRepository.InstalledApp)
         fun onToggleHidden(app: AppRepository.InstalledApp)
+        fun onExportBackup() = Unit
+        fun onImportBackup() = Unit
         fun onResetDefaults()
         fun onDismissed()
     }
@@ -457,6 +459,26 @@ class SettingsSheetView(
             )
         }
         body.addView(favCard, sectionCardLp())
+
+        // Backup & restore section card
+        val backupCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_backup_section))
+        backupCard.addView(
+            NiagaraChrome.buildActionRow(
+                context,
+                NiagaraIcons.Kind.EXPORT,
+                context.getString(R.string.settings_export_backup),
+                ui,
+            ) { callbacks.onExportBackup() },
+        )
+        backupCard.addView(
+            NiagaraChrome.buildActionRow(
+                context,
+                NiagaraIcons.Kind.IMPORT,
+                context.getString(R.string.settings_import_backup),
+                ui,
+            ) { callbacks.onImportBackup() },
+        )
+        body.addView(backupCard, sectionCardLp())
 
         // Reset defaults card
         val resetCard = NiagaraChrome.buildSectionCard(context, ui, null)

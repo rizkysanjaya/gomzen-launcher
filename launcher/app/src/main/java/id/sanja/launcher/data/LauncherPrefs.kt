@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, icon style, custom widgets, and custom Space pages).
- * - Used by: LauncherApp (Koin), HomeActivity, IconLoader, SettingsSheetView, IconStyleSheetView, WeatherRepository, CalendarRepository.
+ * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (onboarding state, ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, icon style, custom widgets, and custom Space pages).
+ * - Used by: LauncherApp (Koin), HomeActivity, IconLoader, SettingsSheetView, IconStyleSheetView, WeatherRepository, CalendarRepository, LauncherBackupCodec.
  * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, IconStyleConfig, CustomWidgetItem, SpacePageConfig, PopupFolder.
- * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, folderApps, setFolderApps, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, iconStyle, setIconStyle, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
+ * - Public entries: LauncherPrefs (ensureInitialized, onboardingCompleted, setOnboardingCompleted, favorites, setFavorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, setPopupFolders, folderApps, setFolderApps, hidden, setHidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, setCustomLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, iconStyle, setIconStyle, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
  * - Side effects: Reads and asynchronously writes SharedPreferences ("niagara_core"); maintains synchronized in-memory caches for parsed preference models.
  */
 package id.sanja.launcher.data
@@ -49,8 +49,25 @@ class LauncherPrefs(context: Context) {
         }
     }
 
+    fun onboardingCompleted(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun setOnboardingCompleted(completed: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply()
+    }
+
     fun favorites(): List<String> = synchronized(cacheLock) {
         favoritesLocked()
+    }
+
+    fun setFavorites(keys: List<String>) {
+        synchronized(cacheLock) {
+            val sanitized = keys.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .toList()
+            saveFavoritesLocked(sanitized)
+        }
     }
 
     fun isFavorite(key: String): Boolean = synchronized(cacheLock) {
@@ -87,6 +104,17 @@ class LauncherPrefs(context: Context) {
         hiddenLocked()
     }
 
+    fun setHidden(keys: Set<String>) {
+        synchronized(cacheLock) {
+            val frozenHidden = keys.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            hiddenCache = frozenHidden
+            prefs.edit().putStringSet(KEY_HIDDEN, HashSet(frozenHidden)).apply()
+        }
+    }
+
     fun isHidden(key: String): Boolean = synchronized(cacheLock) {
         key in hiddenLocked()
     }
@@ -117,6 +145,24 @@ class LauncherPrefs(context: Context) {
 
     fun customLabels(): Map<String, String> = synchronized(cacheLock) {
         customLabelsLocked()
+    }
+
+    fun setCustomLabels(labels: Map<String, String>) {
+        synchronized(cacheLock) {
+            val map = LinkedHashMap<String, String>(labels.size)
+            for ((rawKey, rawVal) in labels) {
+                val k = rawKey.trim()
+                val v = rawVal.trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) {
+                    map[k] = v
+                }
+            }
+            val frozen: Map<String, String> = LinkedHashMap(map)
+            customLabelsCache = frozen
+            val obj = JSONObject()
+            frozen.forEach { (k, v) -> obj.put(k, v) }
+            prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
+        }
     }
 
     fun customLabel(key: String): String? = synchronized(cacheLock) {
@@ -251,6 +297,26 @@ class LauncherPrefs(context: Context) {
 
     fun popupFolders(): Map<String, List<String>> = synchronized(cacheLock) {
         popupFoldersLocked()
+    }
+
+    fun setPopupFolders(folders: Map<String, List<String>>) {
+        synchronized(cacheLock) {
+            val normalized = LinkedHashMap<String, LinkedHashSet<String>>(folders.size)
+            for ((rawOwner, rawKeys) in folders) {
+                val owner = rawOwner.trim()
+                if (owner.isEmpty()) continue
+                val cleaned = PopupFolder.sanitizeAppKeys(owner, rawKeys)
+                if (cleaned.isNotEmpty()) {
+                    normalized.getOrPut(owner) { LinkedHashSet() }.addAll(cleaned)
+                }
+            }
+            val frozen = LinkedHashMap<String, List<String>>(normalized.size)
+            for ((owner, keySet) in normalized) {
+                frozen[owner] = keySet.toList()
+            }
+            popupFoldersCache = frozen
+            prefs.edit().putString(KEY_POPUP_FOLDERS, PopupFolder.encodeMap(frozen)).apply()
+        }
     }
 
     fun folderApps(ownerKey: String): List<String> = synchronized(cacheLock) {
@@ -423,6 +489,7 @@ class LauncherPrefs(context: Context) {
                 .clear()
                 .putString(KEY_FAVORITES, encodeArray(snapshot))
                 .putBoolean(KEY_INITIALIZED, true)
+                .putBoolean(KEY_ONBOARDING_DONE, true)
                 .apply()
         }
     }
@@ -519,6 +586,7 @@ class LauncherPrefs(context: Context) {
 
     private companion object {
         const val KEY_INITIALIZED = "initialized"
+        const val KEY_ONBOARDING_DONE = "onboarding_done"
         const val KEY_FAVORITES = "favorite_keys"
         const val KEY_CUSTOM_LABELS = "custom_labels"
         const val KEY_HIDDEN = "hidden_keys"

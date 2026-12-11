@@ -1,16 +1,17 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
+ * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
  * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR and location permissions, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, updates themed icon palettes and invalidates icon caches on theme/icon-style/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
  */
 package id.sanja.launcher.ui
 
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.Dialog
+import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -50,8 +51,10 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.calendar.CalendarRepository
 import id.sanja.launcher.data.AppRepository
+import id.sanja.launcher.data.BackupImportResult
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.IconPackManager
+import id.sanja.launcher.data.LauncherBackupCodec
 import id.sanja.launcher.data.LauncherPrefs
 import id.sanja.launcher.data.NotificationBadgeStore
 import id.sanja.launcher.data.defaultFavoriteKeys
@@ -81,6 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -123,6 +127,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private lateinit var settingsSheet: SettingsSheetView
     private lateinit var styleFontSheet: StyleFontSheetView
     private lateinit var iconStyleSheet: IconStyleSheetView
+    private lateinit var onboardingSheet: OnboardingSheetView
     private lateinit var gestureController: HomeGestureController
     private lateinit var widgetHostManager: WidgetHostManager
     private lateinit var homeAdapter: HomeAdapter
@@ -161,6 +166,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var pendingAppTarget: Triple<String, Float, Float>? = null
     private var appPopupLoadJob: Job? = null
     private var iconStyleLoadJob: Job? = null
+    private var backupIoJob: Job? = null
+    private var onboardingShownThisSession: Boolean = false
     private val pendingSettingsRefresh = Runnable {
         if (!isFinishing && !isDestroyed && ::settingsSheet.isInitialized && settingsSheet.isOpen) {
             refreshSettingsSheet()
@@ -212,6 +219,24 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         if (::homeAdapter.isInitialized) homeAdapter.refreshClock()
         if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+    }
+
+    private val defaultHomeRoleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+    }
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) performExportBackup(uri)
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) performImportBackup(uri)
     }
 
     private val clockReceiver = object : BroadcastReceiver() {
@@ -280,6 +305,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
         onBackPressedDispatcher.addCallback(this) {
             when {
+                onboardingSheet.isOpen -> onboardingSheet.stepBackOrDismiss()
                 iconStyleSheet.isOpen -> iconStyleSheet.dismiss()
                 styleFontSheet.isOpen -> styleFontSheet.dismiss()
                 settingsSheet.isOpen -> settingsSheet.dismiss()
@@ -350,6 +376,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         if (::pullIndicator.isInitialized) pullIndicator.hideImmediately()
         spaceViews.values.forEach { it.exitEditMode(commit = true) }
+        if (::onboardingSheet.isInitialized && onboardingSheet.isOpen) onboardingSheet.dismiss(notifySkip = false)
         if (::iconStyleSheet.isInitialized && iconStyleSheet.isOpen) iconStyleSheet.dismiss()
         if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
         if (::widgetResizeBar.isInitialized && widgetResizeBar.isOpen) finishActiveWidgetResize()
@@ -382,6 +409,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             appPopupLoadJob?.cancel()
             iconStyleLoadJob?.cancel()
             dismissAllDialogs()
+            if (::onboardingSheet.isInitialized && onboardingSheet.isOpen) onboardingSheet.dismiss(notifySkip = false)
             if (::iconStyleSheet.isInitialized && iconStyleSheet.isOpen) iconStyleSheet.dismiss()
             if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
             if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
@@ -452,6 +480,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     override fun onDestroy() {
         appPopupLoadJob?.cancel()
         iconStyleLoadJob?.cancel()
+        backupIoJob?.cancel()
         if (::settingsSheet.isInitialized) settingsSheet.removeCallbacks(pendingSettingsRefresh)
         if (::widgetPickerSheet.isInitialized) widgetPickerSheet.release()
         dismissAllDialogs()
@@ -725,6 +754,17 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             )
         }
 
+        onboardingSheet = OnboardingSheetView(
+            context = this,
+            iconLoader = iconLoader,
+            callbacks = onboardingCallbacks,
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
         homePageContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -762,6 +802,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                     settingsSheet.isOpen ||
                     styleFontSheet.isOpen ||
                     iconStyleSheet.isOpen ||
+                    onboardingSheet.isOpen ||
                     appPopup.isOpen ||
                     searchOverlay.isOpen ||
                     activeSpacePageView()?.isEditingOrDragging == true
@@ -783,6 +824,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         root.addView(settingsSheet)
         root.addView(styleFontSheet)
         root.addView(iconStyleSheet)
+        root.addView(onboardingSheet)
         return root
     }
 
@@ -835,6 +877,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             settingsSheet.updateInsets(bottom = bars.bottom)
             styleFontSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             iconStyleSheet.updateInsets(top = bars.top, bottom = bars.bottom)
+            onboardingSheet.updateInsets(top = bars.top, bottom = maxOf(bars.bottom, ime.bottom))
             insets
         }
     }
@@ -882,6 +925,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (::folderPickerSheet.isInitialized && folderPickerSheet.isOpen) folderPickerSheet.applyLiveTheme(p)
         if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.applyLiveTheme(p)
         if (::iconStyleSheet.isInitialized && iconStyleSheet.isOpen) iconStyleSheet.applyLiveTheme(p)
+        if (::onboardingSheet.isInitialized && onboardingSheet.isOpen) onboardingSheet.applyLiveTheme(p)
         if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
         if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
             refreshOverviewIfOpen(focusKey = null)
@@ -915,13 +959,27 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private fun render(apps: List<AppRepository.InstalledApp>) {
         allApps = apps
         appsByKey = apps.associateBy { it.key }
+        val isFreshInstall = apps.isNotEmpty() && !prefs.onboardingCompleted() && prefs.favorites().isEmpty()
         if (apps.isNotEmpty()) {
+            if (!isFreshInstall && !prefs.onboardingCompleted()) {
+                prefs.setOnboardingCompleted(true)
+            }
             prefs.ensureInitialized(defaultFavoriteKeys(apps, packageName))
         }
         rebuildLists()
         spaceViews.values.forEach { it.updateApps(apps) }
         searchOverlay.updateApps(apps.filter { it.key !in prefs.hidden() }, customLabelsCache)
         if (settingsSheet.isOpen) refreshSettingsSheet()
+        if (isFreshInstall && !onboardingShownThisSession) {
+            onboardingShownThisSession = true
+            val hiddenKeys = prefs.hidden()
+            val selectable = apps.filter { it.component.packageName != packageName && it.key !in hiddenKeys }
+            onboardingSheet.open(
+                apps = selectable,
+                preselectedKeys = prefs.favorites(),
+                palette = wallpaperTheme.palette,
+            )
+        }
     }
 
     private fun rebuildLists() {
@@ -2113,11 +2171,147 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
     }
 
+    private fun requestDefaultHome() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
+                val launched = runCatching {
+                    defaultHomeRoleLauncher.launch(
+                        roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME),
+                    )
+                    true
+                }.getOrDefault(false)
+                if (launched) return
+            }
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun launchExportBackup() {
+        val launched = runCatching {
+            exportBackupLauncher.launch(DEFAULT_BACKUP_FILENAME)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            Toast.makeText(this, R.string.backup_export_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchImportBackup() {
+        val launched = runCatching {
+            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            Toast.makeText(this, R.string.backup_import_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun performExportBackup(uri: Uri) {
+        backupIoJob?.cancel()
+        backupIoJob = lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = LauncherBackupCodec.exportJson(prefs)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Output stream unavailable")
+                    true
+                }.getOrDefault(false)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            Toast.makeText(
+                this@HomeActivity,
+                if (ok) R.string.backup_export_success else R.string.backup_export_failed,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun performImportBackup(uri: Uri) {
+        backupIoJob?.cancel()
+        backupIoJob = lifecycleScope.launch {
+            val result: Result<BackupImportResult> = withContext(Dispatchers.IO) {
+                val raw = readUtf8Bounded(uri, MAX_BACKUP_BYTES)
+                    ?: return@withContext Result.failure<BackupImportResult>(
+                        IllegalArgumentException("Backup file unreadable or too large"),
+                    )
+                LauncherBackupCodec.importJson(raw, prefs)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val imported = result.getOrNull()
+            if (imported != null) {
+                homeLayoutCache = prefs.homeLayout()
+                iconLoader.invalidateAll()
+                applyListPadding()
+                refreshTypography()
+                refreshAppIconSizes()
+                spaceViews.clear()
+                rebuildWorkspacePages()
+                rebuildLists()
+                searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
+                if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
+                if (prefs.showWeather()) weatherRepository.refreshIfStale()
+                if (prefs.showMediaPlayer()) mediaRepository.start() else mediaRepository.stop()
+                if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+                Toast.makeText(
+                    this@HomeActivity,
+                    getString(
+                        R.string.backup_import_success_fmt,
+                        imported.favoritesCount,
+                        imported.spacesCount,
+                        imported.foldersCount,
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Toast.makeText(this@HomeActivity, R.string.backup_import_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun readUtf8Bounded(uri: Uri, maxBytes: Int): String? = runCatching {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(chunk)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return@use null
+                buffer.write(chunk, 0, read)
+            }
+            String(buffer.toByteArray(), Charsets.UTF_8)
+        }
+    }.getOrNull()
+
+    private val onboardingCallbacks = object : OnboardingSheetView.Callbacks {
+        override fun onRequestDefaultHome() {
+            requestDefaultHome()
+        }
+
+        override fun onComplete(selectedFavoriteKeys: List<String>) {
+            prefs.setFavorites(selectedFavoriteKeys)
+            prefs.setOnboardingCompleted(true)
+            rebuildLists()
+            if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+        }
+
+        override fun onSkip() {
+            prefs.setOnboardingCompleted(true)
+        }
+    }
+
     private val settingsCallbacks = object : SettingsSheetView.Callbacks {
         override fun onSetDefaultHome() {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            requestDefaultHome()
         }
 
         override fun onOpenSearch() {
@@ -2274,6 +2468,14 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             rebuildLists()
             searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
             refreshSettingsSheet()
+        }
+
+        override fun onExportBackup() {
+            launchExportBackup()
+        }
+
+        override fun onImportBackup() {
+            launchImportBackup()
         }
 
         override fun onResetDefaults() {
@@ -2539,5 +2741,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private companion object {
         const val REQUEST_CONFIGURE_WIDGET = 4102
         const val HOME_PAGE_KEY = "__niagara_home__"
+        const val DEFAULT_BACKUP_FILENAME = "launcher-backup.json"
+        const val MAX_BACKUP_BYTES = 2 * 1024 * 1024
     }
 }

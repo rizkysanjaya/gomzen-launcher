@@ -1,7 +1,7 @@
 /*
  * Header Doc:
  * - Purpose: Vector Canvas icon drawables replacing all Unicode glyphs across launcher chrome.
- * - Used by: HomeAdapter, AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, SettingsSheetView, SearchOverlayView, dialogs, and overview.
+ * - Used by: HomeAdapter, AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, SettingsSheetView, OnboardingSheetView, SearchOverlayView, dialogs, and overview.
  * - Dependencies: android.graphics.*, android.graphics.drawable.Drawable.
  * - Public entries: NiagaraIcons.Kind, NiagaraIcons.create.
  * - Side effects: None (renders self-contained procedural vector paths on Canvas).
@@ -58,6 +58,8 @@ object NiagaraIcons {
         FONT,
         CALENDAR,
         FOLDER,
+        EXPORT,
+        IMPORT,
     }
 
     fun create(kind: Kind, color: Int): Drawable = VectorDrawable(kind, color)
@@ -367,6 +369,40 @@ object NiagaraIcons {
                     path.lineTo(6.5f, 18.8f)
                     path.quadTo(4.5f, 18.8f, 4.5f, 16.8f)
                     path.close()
+                    canvas.drawPath(path, strokePaint)
+                }
+                Kind.EXPORT -> {
+                    // Tray
+                    path.moveTo(4.8f, 14.5f)
+                    path.lineTo(4.8f, 17.5f)
+                    path.quadTo(4.8f, 19.2f, 6.5f, 19.2f)
+                    path.lineTo(17.5f, 19.2f)
+                    path.quadTo(19.2f, 19.2f, 19.2f, 17.5f)
+                    path.lineTo(19.2f, 14.5f)
+                    canvas.drawPath(path, strokePaint)
+                    // Upward arrow
+                    canvas.drawLine(12f, 14.5f, 12f, 4.8f, strokePaint)
+                    path.reset()
+                    path.moveTo(7.8f, 9.0f)
+                    path.lineTo(12f, 4.8f)
+                    path.lineTo(16.2f, 9.0f)
+                    canvas.drawPath(path, strokePaint)
+                }
+                Kind.IMPORT -> {
+                    // Tray
+                    path.moveTo(4.8f, 14.5f)
+                    path.lineTo(4.8f, 17.5f)
+                    path.quadTo(4.8f, 19.2f, 6.5f, 19.2f)
+                    path.lineTo(17.5f, 19.2f)
+                    path.quadTo(19.2f, 19.2f, 19.2f, 17.5f)
+                    path.lineTo(19.2f, 14.5f)
+                    canvas.drawPath(path, strokePaint)
+                    // Downward arrow
+                    canvas.drawLine(12f, 4.8f, 12f, 14.5f, strokePaint)
+                    path.reset()
+                    path.moveTo(7.8f, 10.3f)
+                    path.lineTo(12f, 14.5f)
+                    path.lineTo(16.2f, 10.3f)
                     canvas.drawPath(path, strokePaint)
                 }
             }

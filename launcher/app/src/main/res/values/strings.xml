@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather, media player, gestures, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Purpose: Core UI strings for home, clock/weather, media player, gestures, backup/restore, first-run onboarding, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, OnboardingSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, backup_*, onboarding_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
 - Side effects: None.
 -->
 <resources>
@@ -205,4 +205,29 @@ Header Doc:
     <string name="action_clear_search_desc">Clear search</string>
     <string name="alphabet_wave_desc">Alphabet index — tap to browse all apps</string>
     <string name="settings_search_apps">Search apps</string>
+
+    <string name="settings_backup_section">Backup &amp; restore</string>
+    <string name="settings_export_backup">Export backup (JSON)</string>
+    <string name="settings_import_backup">Import backup (JSON)</string>
+    <string name="backup_export_success">Backup exported</string>
+    <string name="backup_export_failed">Could not export backup</string>
+    <string name="backup_import_success_fmt">Restored %1$d favorites, %2$d spaces, %3$d pop-up folders</string>
+    <string name="backup_import_failed">Invalid backup file</string>
+
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Continue</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_finish">Get started</string>
+    <string name="onboarding_welcome_title">Welcome to Launcher</string>
+    <string name="onboarding_welcome_body">A calm, one-handed home screen built around your favorites, customizable spaces, and custom typography.</string>
+    <string name="onboarding_set_default_btn">Set as default home app</string>
+    <string name="onboarding_favorites_title">Choose your favorites</string>
+    <string name="onboarding_favorites_subtitle">Pick the apps you open most. You can change these anytime.</string>
+    <string name="onboarding_gestures_title">Quick gestures</string>
+    <string name="onboarding_tip_wave_title">All apps on the right edge</string>
+    <string name="onboarding_tip_wave_body">Tap or glide along the right edge to browse apps by letter or open Search.</string>
+    <string name="onboarding_tip_overview_title">Hold empty space to customize</string>
+    <string name="onboarding_tip_overview_body">Long-press blank space to add Left/Right spaces, reorder pages, or change wallpaper.</string>
+    <string name="onboarding_tip_folder_title">Swipe right for pop-up folders</string>
+    <string name="onboarding_tip_folder_body">Long-press any favorite to group related apps into a quick pop-up folder.</string>
 </resources>
