@@ -3,8 +3,8 @@
  * - Purpose: Customizable Left/Right Space canvas supporting hold-to-add apps/widgets, drag-and-drop icons, and interactive 4-handle Move/Resize in Snap-to-grid or Freeform mode.
  * - Used by: HomeActivity (inside HomeWorkspacePager).
  * - Dependencies: SpacePageModel, HomeLayoutConfig, AppRepository, IconLoader, WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, Tokens, strings.xml.
- * - Public entries: SpacePageView (Callbacks, spaceId, isEditingOrDragging, updateConfig, updateApps, applyPalette, applyAppTypeface, applyAppIconSizeDp, updateInsets, enterEditMode, exitEditMode).
- * - Side effects: Renders hosted AppWidgets and app icons; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
+ * - Public entries: SpacePageView (Callbacks, spaceId, isEditingOrDragging, updateConfig, updateApps, applyPalette, applyAppTypeface, applyAppIconSizeDp, updateInsets, enterEditMode, exitEditMode, onSizeChanged).
+ * - Side effects: Renders hosted AppWidgets and app icons; recomputes icon sizing on layout/rotation size changes; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
  */
 package id.sanja.launcher.ui
 
@@ -378,6 +378,14 @@ class SpacePageView(
                     }
                 }
             }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0 && (w != oldw || h != oldh)) {
+            syncViews()
+            post { requestLayout() }
         }
     }
 

@@ -1,24 +1,31 @@
 /*
  * Header Doc:
- * - Purpose: App inventory with serialized off-main reloading, background LauncherApps callbacks, icon cache invalidation, shortcuts, launch actions, and diacritic-folded search/sort helpers.
- * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView, NiagaraState.
- * - Dependencies: android.content.pm.LauncherApps, PackageManager, android.os.HandlerThread, IconLoader, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
- * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, sectionSortKey, foldForSearch, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
- * - Side effects: Starts/stops a daemon HandlerThread for LauncherApps.Callback; performs serialized LauncherApps/PackageManager Binder queries on Dispatchers.IO; invalidates IconLoader on package events; launches activities/shortcuts.
+ * - Purpose: App inventory with work-profile awareness, serialized off-main reloading, background LauncherApps callbacks, managed-profile broadcast listening, icon cache invalidation, shortcuts, launch actions, and diacritic-folded search/sort helpers.
+ * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView, NiagaraState, SearchRankerTest, AppRepositoryWorkProfileTest.
+ * - Dependencies: android.content.pm.LauncherApps, PackageManager, android.os.UserManager, android.os.HandlerThread, androidx.core.content.ContextCompat, IconLoader, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
+ * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, hasWorkProfile, isWorkProfilePaused, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, sectionSortKey, foldForSearch, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
+ * - Side effects: Starts/stops a daemon HandlerThread for LauncherApps.Callback; registers/unregisters a non-exported BroadcastReceiver for managed-profile availability/unlock intents; performs serialized LauncherApps/PackageManager Binder queries on Dispatchers.IO; invalidates IconLoader on package events; launches activities/shortcuts.
  */
 package id.sanja.launcher.data
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.os.UserHandle
+import android.os.UserManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,15 +54,18 @@ class AppRepository(
         val user: UserHandle,
         val firstInstallTime: Long = 0L,
         val isSystemApp: Boolean = false,
+        val isWorkProfile: Boolean = false,
     )
 
     private val launcherApps: LauncherApps = context.getSystemService(LauncherApps::class.java)
+    private val userManager: UserManager? = context.getSystemService(UserManager::class.java)
     private val reloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reloadMutex = Mutex()
     private val reloadPending = AtomicBoolean(false)
 
     private val lifecycleLock = Any()
     private var registered = false
+    private var profileReceiverRegistered = false
     private var callbackThread: HandlerThread? = null
     private var callbackHandler: Handler? = null
 
@@ -94,11 +104,32 @@ class AppRepository(
             packageNames.forEach { iconLoader?.invalidatePackage(it) }
             reload()
         }
+
+        override fun onPackagesSuspended(packageNames: Array<String>?, user: UserHandle?) {
+            packageNames?.forEach { iconLoader?.invalidatePackage(it) }
+            reload()
+        }
+
+        override fun onPackagesUnsuspended(packageNames: Array<String>?, user: UserHandle?) {
+            packageNames?.forEach { iconLoader?.invalidatePackage(it) }
+            reload()
+        }
+    }
+
+    private val profileReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_MANAGED_PROFILE_AVAILABLE,
+                Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE,
+                Intent.ACTION_MANAGED_PROFILE_UNLOCKED,
+                -> reload()
+            }
+        }
     }
 
     fun start() {
         val shouldReload = synchronized(lifecycleLock) {
-            if (!registered) {
+            val needsReload = if (!registered) {
                 val thread = callbackThread?.takeIf { it.isAlive } ?: HandlerThread("AppRepoCallback").apply {
                     isDaemon = true
                     start()
@@ -114,6 +145,23 @@ class AppRepository(
             } else {
                 _apps.value.isEmpty()
             }
+            if (!profileReceiverRegistered) {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+                    addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+                    addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
+                }
+                profileReceiverRegistered = runCatching {
+                    ContextCompat.registerReceiver(
+                        context,
+                        profileReceiver,
+                        filter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED,
+                    )
+                    true
+                }.getOrDefault(false)
+            }
+            needsReload
         }
         if (shouldReload) {
             reload()
@@ -122,6 +170,10 @@ class AppRepository(
 
     fun stop() {
         synchronized(lifecycleLock) {
+            if (profileReceiverRegistered) {
+                runCatching { context.unregisterReceiver(profileReceiver) }
+                profileReceiverRegistered = false
+            }
             if (registered) {
                 runCatching { launcherApps.unregisterCallback(callback) }
                 registered = false
@@ -130,6 +182,27 @@ class AppRepository(
             callbackHandler = null
             callbackThread?.quitSafely()
             callbackThread = null
+        }
+    }
+
+    private fun workProfiles(): List<UserHandle> {
+        val myUser = Process.myUserHandle()
+        val profiles = runCatching { userManager?.userProfiles }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: runCatching { launcherApps.profiles }.getOrDefault(emptyList())
+        return profiles.filter { it != myUser }
+    }
+
+    fun hasWorkProfile(): Boolean = workProfiles().isNotEmpty()
+
+    fun isWorkProfilePaused(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val um = userManager ?: return false
+        val workUsers = workProfiles()
+        if (workUsers.isEmpty()) return false
+        return workUsers.any { workUser ->
+            runCatching { um.isQuietModeEnabled(workUser) }.getOrDefault(false)
         }
     }
 
@@ -154,8 +227,10 @@ class AppRepository(
         val out = ArrayList<InstalledApp>(256)
         val pkgMeta = HashMap<String, Pair<Long, Boolean>>(256)
         val pm = context.packageManager
+        val myUser = Process.myUserHandle()
         val loaded = runCatching {
             for (user in launcherApps.profiles) {
+                val isWork = user != myUser
                 for (info in launcherApps.getActivityList(null, user)) {
                     val pkg = info.componentName.packageName
                     val (installTime, isSystem) = pkgMeta.getOrPut(pkg) {
@@ -174,6 +249,7 @@ class AppRepository(
                             user = user,
                             firstInstallTime = installTime,
                             isSystemApp = isSystem,
+                            isWorkProfile = isWork,
                         )
                     )
                 }

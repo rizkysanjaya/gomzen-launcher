@@ -4,7 +4,7 @@
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
  * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
  * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -448,6 +448,27 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             }
         }
         applyThemeAndBars(newConfig)
+        if (::list.isInitialized) {
+            applyListPadding()
+        }
+        if (::homeAdapter.isInitialized) {
+            homeAdapter.notifyDataSetChanged()
+        }
+        spaceViews.values.forEach { it.requestLayout() }
+        updateSheetViewports()
+        if (::list.isInitialized) {
+            list.post { repositionMoveHandles() }
+        }
+    }
+
+    private fun updateSheetViewports() {
+        if (::settingsSheet.isInitialized) settingsSheet.updateViewportSize()
+        if (::styleFontSheet.isInitialized) styleFontSheet.updateViewportSize()
+        if (::iconStyleSheet.isInitialized) iconStyleSheet.updateViewportSize()
+        if (::folderPickerSheet.isInitialized) folderPickerSheet.updateViewportSize()
+        if (::onboardingSheet.isInitialized) onboardingSheet.updateViewportSize()
+        if (::appPickerSheet.isInitialized) appPickerSheet.updateViewportSize()
+        if (::widgetPickerSheet.isInitialized) widgetPickerSheet.updateViewportSize()
     }
 
     override fun onStart() {
@@ -855,6 +876,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottomWithIme = maxOf(bars.bottom, ime.bottom)
             topBarInset = bars.top
             bottomBarInset = bars.bottom
             applyListPadding()
@@ -868,30 +890,42 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             widgetMenu.updateInsets(top = bars.top, bottom = bars.bottom)
             searchOverlay.updateInsets(
                 topBarInset = bars.top,
-                bottomInset = maxOf(bars.bottom, ime.bottom),
+                bottomInset = bottomWithIme,
             )
             appPopup.updateInsets(top = bars.top, bottom = bars.bottom)
-            folderPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
-            appPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
-            widgetPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
+            folderPickerSheet.updateInsets(top = bars.top, bottom = bottomWithIme)
+            appPickerSheet.updateInsets(top = bars.top, bottom = bottomWithIme)
+            widgetPickerSheet.updateInsets(top = bars.top, bottom = bottomWithIme)
             settingsSheet.updateInsets(bottom = bars.bottom)
-            styleFontSheet.updateInsets(top = bars.top, bottom = bars.bottom)
+            styleFontSheet.updateInsets(top = bars.top, bottom = bottomWithIme)
             iconStyleSheet.updateInsets(top = bars.top, bottom = bars.bottom)
-            onboardingSheet.updateInsets(top = bars.top, bottom = maxOf(bars.bottom, ime.bottom))
+            onboardingSheet.updateInsets(top = bars.top, bottom = bottomWithIme)
             insets
         }
     }
 
     private fun applyListPadding() {
+        val baseLeftPx: Int
+        val baseRightPx: Int
+        if (currentMode == SurfaceMode.HOME) {
+            baseLeftPx = dp(homeLayoutCache.horizontalMarginDp)
+            val minRightDp = if (homeLayoutCache.appsAlign == HomeAlign.END) 48 else homeLayoutCache.horizontalMarginDp
+            baseRightPx = dp(maxOf(homeLayoutCache.horizontalMarginDp, minRightDp))
+        } else {
+            baseLeftPx = dp(Tokens.LIST_INSET_START)
+            baseRightPx = dp(Tokens.LIST_INSET_END)
+        }
+        val screenWidthPx = resources.displayMetrics.widthPixels
         val leftPx: Int
         val rightPx: Int
-        if (currentMode == SurfaceMode.HOME) {
-            leftPx = dp(homeLayoutCache.horizontalMarginDp)
-            val minRightDp = if (homeLayoutCache.appsAlign == HomeAlign.END) 48 else homeLayoutCache.horizontalMarginDp
-            rightPx = dp(maxOf(homeLayoutCache.horizontalMarginDp, minRightDp))
+        if (screenWidthPx > dp(600)) {
+            val maxContentWidthPx = dp(560)
+            val extraHorizontalPx = ((screenWidthPx - maxContentWidthPx) / 2).coerceAtLeast(0)
+            leftPx = maxOf(baseLeftPx, extraHorizontalPx)
+            rightPx = maxOf(baseRightPx, extraHorizontalPx)
         } else {
-            leftPx = dp(Tokens.LIST_INSET_START)
-            rightPx = dp(Tokens.LIST_INSET_END)
+            leftPx = baseLeftPx
+            rightPx = baseRightPx
         }
         list.updatePadding(
             left = leftPx,

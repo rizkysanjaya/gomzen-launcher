@@ -3,7 +3,7 @@
  * - Purpose: Interactive Light/Dark Niagara bottom sheet for customizing icon shape, Material You themed icons, and third-party icon packs with a live 4-icon preview.
  * - Used by: HomeActivity (opened from SettingsSheetView).
  * - Dependencies: AppRepository, IconLoader, IconPackInfo, IconShape, IconStyleConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
- * - Public entries: IconStyleSheetView (Callbacks, isOpen, updateInsets, open, refreshPreview, applyLiveTheme, dismiss).
+ * - Public entries: IconStyleSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, refreshPreview, applyLiveTheme, dismiss).
  * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen), fetches live drawables from IconLoader for preview tiles, exposes TalkBack labels on controls, and dispatches icon-style change callbacks and haptics.
  */
 package id.sanja.launcher.ui
@@ -89,17 +89,12 @@ class IconStyleSheetView(
         isFocusable = true
         setOnClickListener { dismiss() }
 
-        val maxH = (resources.displayMetrics.heightPixels * 0.86f).toInt()
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(16)
-            layoutParams = LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                maxH,
-                Gravity.BOTTOM,
-            )
         }
+        updateViewportSize()
         addView(sheet)
 
         dragArea = LinearLayout(context).apply {
@@ -154,6 +149,26 @@ class IconStyleSheetView(
         sheet.addView(scrollView)
     }
 
+    fun updateViewportSize() {
+        val dm = resources.displayMetrics
+        val targetW = if (dm.widthPixels > context.dp(560)) {
+            context.dp(540)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val targetH = (dm.heightPixels * 0.86f).toInt()
+        val targetGravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        val lp = sheet.layoutParams as? LayoutParams
+        if (lp == null) {
+            sheet.layoutParams = LayoutParams(targetW, targetH, targetGravity)
+        } else if (lp.width != targetW || lp.height != targetH || lp.gravity != targetGravity) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = targetGravity
+            sheet.layoutParams = lp
+        }
+    }
+
     fun updateInsets(top: Int, bottom: Int) {
         topInset = top
         bottomInset = bottom
@@ -167,6 +182,7 @@ class IconStyleSheetView(
         packs: List<IconPackInfo>,
         palette: WallpaperTheme.Palette,
     ) {
+        updateViewportSize()
         val wasDismissing = isDismissing
         val wasVisible = visibility == View.VISIBLE
         isDismissing = false

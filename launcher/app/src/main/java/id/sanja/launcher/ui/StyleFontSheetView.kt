@@ -3,7 +3,7 @@
  * - Purpose: Interactive Niagara tonal bottom sheet for customizing Clock Style (Inline/Stacked, 12h/24h, size, clock/date/weather font) and App Names Font from staged project fonts, with TalkBack labels.
  * - Used by: HomeActivity (opened from SettingsSheetView, MoveWidgetOverlayView, or WidgetMenuView).
  * - Dependencies: LauncherFonts, ClockView, WeatherIconDrawable, HomeLayoutConfig, ClockStyle, HomeAlign, AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
- * - Public entries: StyleFontSheetView (Mode, Callbacks, isOpen, updateInsets, openClockStyle, openAppFont, applyLiveTheme, dismiss).
+ * - Public entries: StyleFontSheetView (Mode, Callbacks, isOpen, updateViewportSize, updateInsets, openClockStyle, openAppFont, applyLiveTheme, dismiss).
  * - Side effects: Animates sheet visibility, decodes font preview rows asynchronously via LauncherFonts.resolveAsync, scrolls font list to active selection on open, toggles soft keyboard, sets accessibility descriptions on close/clear/slider controls, and triggers live/commit layout, clock, and app-font callbacks and haptics.
  */
 package id.sanja.launcher.ui
@@ -113,13 +113,12 @@ class StyleFontSheetView(
         isFocusable = true
         setOnClickListener { dismiss() }
 
-        val maxH = (resources.displayMetrics.heightPixels * 0.88f).toInt()
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(16)
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH, Gravity.BOTTOM)
         }
+        updateViewportSize()
         addView(sheet)
 
         dragArea = LinearLayout(context).apply {
@@ -247,6 +246,26 @@ class StyleFontSheetView(
         sheet.addView(recyclerView)
     }
 
+    fun updateViewportSize() {
+        val dm = resources.displayMetrics
+        val targetW = if (dm.widthPixels > context.dp(560)) {
+            context.dp(540)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val targetH = (dm.heightPixels * 0.88f).toInt()
+        val targetGravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        val lp = sheet.layoutParams as? LayoutParams
+        if (lp == null) {
+            sheet.layoutParams = LayoutParams(targetW, targetH, targetGravity)
+        } else if (lp.width != targetW || lp.height != targetH || lp.gravity != targetGravity) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = targetGravity
+            sheet.layoutParams = lp
+        }
+    }
+
     fun updateInsets(top: Int, bottom: Int) {
         topInset = top
         bottomInset = bottom
@@ -291,6 +310,7 @@ class StyleFontSheetView(
     }
 
     private fun openInternal(palette: WallpaperTheme.Palette) {
+        updateViewportSize()
         isDismissing = false
         ui = palette.ui
         allOptions = LauncherFonts.allFonts(context)

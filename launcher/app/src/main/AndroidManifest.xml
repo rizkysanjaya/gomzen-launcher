@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Header Doc:
-  - Purpose: Declares launcher permissions, adaptive icons, backup/data-extraction rules, HomeActivity HOME/LAUNCHER entry, and notification/accessibility services.
+  - Purpose: Declares launcher permissions, adaptive icons, backup/data-extraction rules, HomeActivity HOME/LAUNCHER entry with user-controlled orientation, and notification/accessibility services.
   - Used by: Android system package manager, launcher HOME intent, Android Auto Backup, MediaNotificationListener, LauncherAccessibilityService.
   - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, res/mipmap-anydpi-v26/ic_launcher*.xml, res/values/themes.xml, res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml, res/xml/accessibility_gesture_service.xml.
   - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService.
@@ -49,7 +49,7 @@
             android:taskAffinity=""
             android:clearTaskOnLaunch="true"
             android:stateNotNeeded="true"
-            android:screenOrientation="nosensor"
+            android:screenOrientation="user"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">

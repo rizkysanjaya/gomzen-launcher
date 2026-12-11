@@ -3,7 +3,7 @@
  * - Purpose: Bottom-sheet searchable app picker used when adding an app icon onto a Space page, with dismiss-safe click guards and TalkBack control labels.
  * - Used by: HomeActivity.
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
- * - Public entries: AppPickerSheetView (Callbacks, isOpen, updateInsets, open, dismiss, applyLiveTheme, applyAppTypeface).
+ * - Public entries: AppPickerSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, dismiss, applyLiveTheme, applyAppTypeface).
  * - Side effects: Filters installed apps, exposes close/clear accessibility descriptions, and toggles soft keyboard; supports drag-down handle dismissal.
  */
 package id.sanja.launcher.ui
@@ -81,13 +81,12 @@ class AppPickerSheetView(
         isFocusable = true
         setOnClickListener { dismiss() }
 
-        val maxH = (resources.displayMetrics.heightPixels * 0.86f).toInt()
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(16)
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH, Gravity.BOTTOM)
         }
+        updateViewportSize()
         addView(sheet)
 
         dragArea = LinearLayout(context).apply {
@@ -199,6 +198,26 @@ class AppPickerSheetView(
         sheet.addView(recyclerView)
     }
 
+    fun updateViewportSize() {
+        val dm = resources.displayMetrics
+        val targetW = if (dm.widthPixels > context.dp(560)) {
+            context.dp(540)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val targetH = (dm.heightPixels * 0.86f).toInt()
+        val targetGravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        val lp = sheet.layoutParams as? LayoutParams
+        if (lp == null) {
+            sheet.layoutParams = LayoutParams(targetW, targetH, targetGravity)
+        } else if (lp.width != targetW || lp.height != targetH || lp.gravity != targetGravity) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = targetGravity
+            sheet.layoutParams = lp
+        }
+    }
+
     fun updateInsets(top: Int, bottom: Int) {
         topInset = top
         bottomInset = bottom
@@ -207,6 +226,7 @@ class AppPickerSheetView(
     }
 
     fun open(apps: List<AppRepository.InstalledApp>, palette: WallpaperTheme.Palette) {
+        updateViewportSize()
         isDismissing = false
         ui = palette.ui
         allApps = apps.sortedBy { it.label.lowercase() }

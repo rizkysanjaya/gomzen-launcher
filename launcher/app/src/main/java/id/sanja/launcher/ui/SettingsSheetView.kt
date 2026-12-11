@@ -3,7 +3,7 @@
  * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, Search shortcut, API-gated lock toggle, and drag-down dismissal.
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
- * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
+ * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateViewportSize, updateInsets, open, refresh, dismiss).
  * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
@@ -122,13 +122,8 @@ class SettingsSheetView(
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(16)
-            val maxH = (resources.displayMetrics.heightPixels * 0.82f).toInt()
-            layoutParams = LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                maxH,
-                Gravity.BOTTOM,
-            )
         }
+        updateViewportSize()
 
         dragArea = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -187,12 +182,33 @@ class SettingsSheetView(
         addView(sheet)
     }
 
+    fun updateViewportSize() {
+        val dm = resources.displayMetrics
+        val targetW = if (dm.widthPixels > context.dp(560)) {
+            context.dp(540)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val targetH = (dm.heightPixels * 0.82f).toInt()
+        val targetGravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        val lp = sheet.layoutParams as? LayoutParams
+        if (lp == null) {
+            sheet.layoutParams = LayoutParams(targetW, targetH, targetGravity)
+        } else if (lp.width != targetW || lp.height != targetH || lp.gravity != targetGravity) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = targetGravity
+            sheet.layoutParams = lp
+        }
+    }
+
     fun updateInsets(bottom: Int) {
         bottomInset = bottom
         body.setPadding(context.dp(16), context.dp(4), context.dp(16), bottomInset + context.dp(20))
     }
 
     fun open(state: SettingsState) {
+        updateViewportSize()
         val wasDismissing = isDismissing
         val wasVisible = visibility == View.VISIBLE
         isDismissing = false

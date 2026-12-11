@@ -360,7 +360,7 @@ class WeatherRepository(
             connectTimeout = HTTP_TIMEOUT_MS
             readTimeout = HTTP_TIMEOUT_MS
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "GomzenLauncher/1.0")
+            setRequestProperty("User-Agent", "Launcher/1.0")
         }
         try {
             val code = conn.responseCode

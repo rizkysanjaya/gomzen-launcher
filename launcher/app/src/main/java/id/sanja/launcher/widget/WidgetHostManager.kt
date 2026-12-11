@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Manages AppWidgetHost lifecycle, API-guarded provider discovery/grouping, widget binding/configuration, and cached host views.
- * - Used by: HomeActivity, HomeAdapter, WidgetPickerSheetView, SpacePageView.
- * - Dependencies: android.appwidget.AppWidgetHost, android.appwidget.AppWidgetManager, android.content.pm.PackageManager, CustomWidgetItem, LauncherWidgetHostView.
- * - Public entries: WidgetHostManager, WidgetOption, WidgetAppGroup, HOST_ID.
- * - Side effects: Starts/stops AppWidgetHost listening, allocates/deletes system appWidgetIds, binds widgets, updates widget size IPC.
+ * - Purpose: Manages AppWidgetHost lifecycle, multi-profile API-guarded provider discovery/grouping, widget binding/configuration, and cached host views.
+ * - Used by: HomeActivity, HomeAdapter, WidgetPickerSheetView, SpacePageView, WidgetHostManagerTest, AppRepositoryWorkProfileTest.
+ * - Dependencies: android.appwidget.AppWidgetHost, android.appwidget.AppWidgetManager, android.content.pm.LauncherApps, android.content.pm.PackageManager, android.os.UserManager, CustomWidgetItem, LauncherWidgetHostView.
+ * - Public entries: WidgetHostManager (loadAvailableWidgets, loadGroupedWidgets, ...), WidgetOption, WidgetAppGroup, HOST_ID.
+ * - Side effects: Starts/stops AppWidgetHost listening, allocates/deletes system appWidgetIds, queries widget providers across user profiles, binds widgets, updates widget size IPC.
  */
 package id.sanja.launcher.widget
 
@@ -13,13 +13,17 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import android.util.SizeF
 import id.sanja.launcher.model.CustomWidgetItem
 import kotlin.math.roundToInt
@@ -136,11 +140,34 @@ class WidgetHostManager(private val context: Context) {
         return CustomWidgetItem.clampHeightDp(if (rawDp > 0) rawDp else CustomWidgetItem.DEFAULT_HEIGHT_DP)
     }
 
+    fun loadAvailableWidgets(): List<AppWidgetProviderInfo> {
+        val userManager = context.getSystemService(UserManager::class.java)
+        val profiles = runCatching { userManager?.userProfiles }
+            .getOrNull()
+            ?.filterNotNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf(Process.myUserHandle())
+
+        val seen = HashSet<Pair<ComponentName, UserHandle>>()
+        val providers = ArrayList<AppWidgetProviderInfo>()
+        for (profile in profiles) {
+            val perProfile = runCatching {
+                appWidgetManager.getInstalledProvidersForProfile(profile)
+            }.getOrDefault(emptyList())
+            for (info in perProfile) {
+                val component = info.provider ?: continue
+                val infoProfile = runCatching { info.profile }.getOrNull() ?: profile
+                if (seen.add(component to infoProfile)) {
+                    providers.add(info)
+                }
+            }
+        }
+        return providers
+    }
+
     fun loadGroupedWidgets(): List<WidgetAppGroup> {
         val pm = context.packageManager
-        val providers = runCatching {
-            appWidgetManager.getInstalledProvidersForProfile(Process.myUserHandle())
-        }.getOrDefault(emptyList())
+        val providers = loadAvailableWidgets()
 
         val grouped = LinkedHashMap<String, MutableList<WidgetOption>>()
         for (info in providers) {
@@ -158,6 +185,7 @@ class WidgetHostManager(private val context: Context) {
             grouped.getOrPut(pkg) { ArrayList() }.add(option)
         }
 
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
         return grouped.entries.mapNotNull { (pkg, widgets) ->
             val appInfo = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -166,7 +194,10 @@ class WidgetHostManager(private val context: Context) {
                     @Suppress("DEPRECATION")
                     pm.getApplicationInfo(pkg, 0)
                 }
-            }.getOrNull()
+            }.getOrNull() ?: widgets.firstNotNullOfOrNull { option ->
+                val profile = runCatching { option.providerInfo.profile }.getOrNull() ?: return@firstNotNullOfOrNull null
+                runCatching { launcherApps?.getApplicationInfo(pkg, 0, profile) }.getOrNull()
+            }
             val appLabel = appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
             val appIcon = runCatching { appInfo?.loadIcon(pm) }.getOrNull()
             WidgetAppGroup(

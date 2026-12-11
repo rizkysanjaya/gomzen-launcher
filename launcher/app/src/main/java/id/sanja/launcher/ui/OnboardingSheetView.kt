@@ -3,7 +3,7 @@
  * - Purpose: Hand-crafted Light/Dark 3-step first-run Niagara onboarding sheet (Welcome + Set Default Home, Pick Favorites with live search and checkable rows, and Quick Gestures 3-card summary).
  * - Used by: HomeActivity (shown automatically once on truly fresh installs).
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraChrome, NiagaraIcons, NiagaraMotion, androidx.recyclerview.widget.*, strings.xml.
- * - Public entries: OnboardingSheetView (Callbacks, isOpen, updateInsets, open, applyLiveTheme, stepBackOrDismiss, dismiss).
+ * - Public entries: OnboardingSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, applyLiveTheme, stepBackOrDismiss, dismiss).
  * - Side effects: Animates sheet entry/exit and step transitions, manages live search filtering and multi-select favorite state, toggles soft keyboard, triggers haptics, exposes TalkBack checkable semantics and descriptions, and dispatches default-home, completion, and skip callbacks.
  */
 package id.sanja.launcher.ui
@@ -115,13 +115,12 @@ class OnboardingSheetView(
             dismiss(notifySkip = true)
         }
 
-        val maxH = (resources.displayMetrics.heightPixels * 0.84f).toInt()
         sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             elevation = context.dpFloat(18)
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH, Gravity.BOTTOM)
         }
+        updateViewportSize()
         addView(sheet)
 
         // Drag area + Top bar (step indicator + skip)
@@ -442,6 +441,26 @@ class OnboardingSheetView(
         sheet.addView(footerRow)
     }
 
+    fun updateViewportSize() {
+        val dm = resources.displayMetrics
+        val targetW = if (dm.widthPixels > context.dp(560)) {
+            context.dp(540)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val targetH = (dm.heightPixels * 0.84f).toInt()
+        val targetGravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        val lp = sheet.layoutParams as? LayoutParams
+        if (lp == null) {
+            sheet.layoutParams = LayoutParams(targetW, targetH, targetGravity)
+        } else if (lp.width != targetW || lp.height != targetH || lp.gravity != targetGravity) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = targetGravity
+            sheet.layoutParams = lp
+        }
+    }
+
     fun updateInsets(top: Int, bottom: Int) {
         topInset = top
         bottomInset = bottom
@@ -454,6 +473,7 @@ class OnboardingSheetView(
         preselectedKeys: List<String>,
         palette: WallpaperTheme.Palette,
     ) {
+        updateViewportSize()
         val wasDismissing = isDismissing
         val wasVisible = visibility == View.VISIBLE
         isDismissing = false

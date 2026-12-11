@@ -4,7 +4,7 @@
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
  * - Dependencies: IconLoader, NotificationSummary, CalendarEvent, CalendarRepository, NiagaraIcons, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
  * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, refreshFavorites, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
- * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached date formatters, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
+ * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached date formatters, single-line ellipsized clock metadata, app-font empty hint, wide-screen label clamping, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
  */
 package id.sanja.launcher.ui
 
@@ -272,6 +272,8 @@ class HomeAdapter(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
             typeface = LauncherFonts.ui(ctx)
             includeFontPadding = true
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             isClickable = true
             isFocusable = true
             background = dateRipple
@@ -308,6 +310,8 @@ class HomeAdapter(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.DATE_TEXT_SP)
             typeface = LauncherFonts.ui(ctx)
             includeFontPadding = true
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -893,6 +897,7 @@ class HomeAdapter(
 
             is EmptyHintHolder -> {
                 val cfg = layoutConfig()
+                holder.text.typeface = appTypeface()
                 holder.text.gravity = if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START
                 holder.text.setTextColor(p.muted)
                 holder.text.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
@@ -956,10 +961,15 @@ class HomeAdapter(
                 } else {
                     Tokens.LIST_INSET_START + Tokens.LIST_INSET_END
                 }
-                val dynamicMaxLabelW = (ctx.resources.displayMetrics.widthPixels -
+                val screenWidthPx = ctx.resources.displayMetrics.widthPixels
+                val contentColumnPx = if (screenWidthPx > ctx.dp(600)) {
+                    minOf(screenWidthPx - ctx.dp(sideInsetsDp), ctx.dp(560))
+                } else {
+                    screenWidthPx - ctx.dp(sideInsetsDp)
+                }
+                val dynamicMaxLabelW = (contentColumnPx -
                     ctx.dp(
-                        sideInsetsDp +
-                            Tokens.ROW_ICON_INSET +
+                        Tokens.ROW_ICON_INSET +
                             cfg.iconSizeDp +
                             Tokens.LABEL_GAP +
                             Tokens.ROW_LABEL_END_PAD +
