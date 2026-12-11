@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -63,6 +63,7 @@ class SettingsSheetView(
         val palette: WallpaperTheme.Palette,
         val showCalendarAgenda: Boolean = true,
         val hasCalendarAccess: Boolean = false,
+        val iconStyleSummary: String = "System",
     )
 
     interface Callbacks {
@@ -73,6 +74,7 @@ class SettingsSheetView(
         fun onOpenClockStyle()
         fun onOpenAppFont()
         fun onIconSizeChanged(sizeDp: Int, liveOnly: Boolean)
+        fun onOpenIconStyle() = Unit
         fun onOpenAddWidget()
         fun onAddSpace(side: SpaceSide)
         fun onToggleHideFavoriteLabels(hide: Boolean)
@@ -280,6 +282,14 @@ class SettingsSheetView(
                 currentSizeDp = state.iconSizeDp,
                 ui = ui,
             ),
+        )
+        featuresCard.addView(
+            buildValueRow(
+                icon = NiagaraIcons.Kind.APPS,
+                label = context.getString(R.string.settings_icon_style),
+                value = state.iconStyleSummary,
+                ui = ui,
+            ) { callbacks.onOpenIconStyle() },
         )
         featuresCard.addView(
             buildSwitchRow(

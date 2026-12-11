@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather, media player, gestures, confirmation/disclosure dialogs, move-widget and icon size customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Purpose: Core UI strings for home, clock/weather, media player, gestures, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
 - Side effects: None.
 -->
 <resources>
@@ -38,6 +38,17 @@ Header Doc:
     <string name="settings_clock_style">Clock style</string>
     <string name="settings_app_font">App names font</string>
     <string name="settings_app_icon_size">App icon size</string>
+    <string name="settings_icon_style">Icon look</string>
+    <string name="icon_shape_label">Icon shape</string>
+    <string name="icon_shape_system">System</string>
+    <string name="icon_shape_circle">Circle</string>
+    <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_rounded">Rounded</string>
+    <string name="icon_shape_teardrop">Teardrop</string>
+    <string name="icon_themed_label">Material You themed icons</string>
+    <string name="icon_pack_section">Icon pack</string>
+    <string name="icon_pack_system">System default</string>
+    <string name="icon_pack_none_installed">Install any ADW / Nova / Lawnchair icon pack to customize icons</string>
     <string name="clock_style_inline">Inline</string>
     <string name="clock_style_stacked">Stacked</string>
     <string name="clock_style_12h">12-hour</string>

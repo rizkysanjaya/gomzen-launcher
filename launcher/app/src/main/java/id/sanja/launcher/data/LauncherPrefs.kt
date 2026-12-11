@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, custom widgets, and custom Space pages).
- * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository, CalendarRepository.
- * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem, SpacePageConfig, PopupFolder.
- * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, folderApps, setFolderApps, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
+ * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, icon style, custom widgets, and custom Space pages).
+ * - Used by: LauncherApp (Koin), HomeActivity, IconLoader, SettingsSheetView, IconStyleSheetView, WeatherRepository, CalendarRepository.
+ * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, IconStyleConfig, CustomWidgetItem, SpacePageConfig, PopupFolder.
+ * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, folderApps, setFolderApps, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, iconStyle, setIconStyle, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
  * - Side effects: Reads and asynchronously writes SharedPreferences ("niagara_core"); maintains synchronized in-memory caches for parsed preference models.
  */
 package id.sanja.launcher.data
@@ -11,6 +11,7 @@ package id.sanja.launcher.data
 import android.content.Context
 import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeLayoutConfig
+import id.sanja.launcher.model.IconStyleConfig
 import id.sanja.launcher.model.PopupFolder
 import id.sanja.launcher.model.SpacePageConfig
 import id.sanja.launcher.model.SpaceSide
@@ -30,6 +31,7 @@ class LauncherPrefs(context: Context) {
     private var customLabelsCache: Map<String, String>? = null
     private var hiddenCache: Set<String>? = null
     private var homeLayoutCache: HomeLayoutConfig? = null
+    private var iconStyleCache: IconStyleConfig? = null
     private var customWidgetsCache: List<CustomWidgetItem>? = null
     private var spacePagesCache: List<SpacePageConfig>? = null
     private var popupFoldersCache: Map<String, List<String>>? = null
@@ -315,6 +317,21 @@ class LauncherPrefs(context: Context) {
         }
     }
 
+    fun iconStyle(): IconStyleConfig = synchronized(cacheLock) {
+        iconStyleCache?.let { return@synchronized it }
+        IconStyleConfig.fromJson(prefs.getString(KEY_ICON_STYLE, null)).also {
+            iconStyleCache = it
+        }
+    }
+
+    fun setIconStyle(style: IconStyleConfig) {
+        val sanitized = style.sanitized()
+        synchronized(cacheLock) {
+            iconStyleCache = sanitized
+            prefs.edit().putString(KEY_ICON_STYLE, sanitized.toJson().toString()).apply()
+        }
+    }
+
     fun customWidgets(): List<CustomWidgetItem> = synchronized(cacheLock) {
         customWidgetsLocked()
     }
@@ -398,6 +415,7 @@ class LauncherPrefs(context: Context) {
             customLabelsCache = emptyMap()
             hiddenCache = emptySet()
             homeLayoutCache = HomeLayoutConfig()
+            iconStyleCache = null
             customWidgetsCache = emptyList()
             spacePagesCache = emptyList()
             popupFoldersCache = null
@@ -517,6 +535,7 @@ class LauncherPrefs(context: Context) {
         const val KEY_APP_FONT_ID = "app_font_id"
         const val DEFAULT_FONT_ID = "archia-regular.ttf"
         const val KEY_HOME_LAYOUT = "home_layout"
+        const val KEY_ICON_STYLE = "icon_style"
         const val KEY_CUSTOM_WIDGETS = "custom_widgets"
         const val KEY_SPACE_PAGES = "space_pages"
         const val KEY_POPUP_FOLDERS = "popup_folders"
