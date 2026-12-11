@@ -2,7 +2,7 @@
 # - Purpose: Exclude third-party APK/artifacts, build outputs, local SDK paths, secrets, logs, and debug screenshots from Git.
 # - Used by: Git CLI in the repository root.
 # - Dependencies: None.
-# - Public entries: Ignore rules for apk/, Gradle/Kotlin build artifacts, local.properties, logs, and IDE files.
+# - Public entries: Ignore rules for apk/, Gradle/Kotlin build artifacts, local.properties, keystore files/properties, logs, and IDE files.
 # - Side effects: Prevents tracking of ignored paths.
 
 # Third-party target APK & extracted static analysis artifacts
@@ -25,6 +25,8 @@ local.properties
 *.keystore
 *.pem
 *.key
+keystore.properties
+launcher/keystore/
 
 # Build/crash logs and ad-hoc debug screenshots
 *.log

@@ -1,7 +1,7 @@
 # Header Doc:
 # - Purpose: GitHub Actions workflow to build, test, lint, and publish signed release APKs to GitHub Releases on version tags or manual dispatch.
 # - Used by: GitHub Actions on tag pushes (`v*`) or manual `workflow_dispatch`.
-# - Dependencies: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4 (Gradle 8.14.8), softprops/action-gh-release@v2, Android SDK 36.
+# - Dependencies: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4 (Gradle 8.14.8), softprops/action-gh-release@v2, Android SDK 36, optional GitHub Actions signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
 # - Public entries: Job `release-apk` (unit tests, lintDebug, assembleRelease, GitHub Release upload).
 # - Side effects: Creates/updates a GitHub Release on `rizkysanjaya/gomzen-launcher` with the built release APK attached.
 
@@ -45,9 +45,29 @@ jobs:
           gradle-version: '8.14.8'
           build-root-directory: launcher
 
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.jks"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not set; falling back to ephemeral debug signing."
+          fi
+
       - name: Run tests, lint, and build release APK
         working-directory: launcher
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle --no-daemon --console=plain testDebugUnitTest lintDebug assembleRelease
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"
 
       - name: Prepare versioned release APK
         id: meta

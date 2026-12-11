@@ -1,15 +1,42 @@
 /*
  * Header Doc:
- * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, release R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
  * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/assembleRelease/testDebugUnitTest/lintDebug tasks.
- * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
+ * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, optional launcher/keystore.properties or KEYSTORE_* env vars, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
  * - Public entries: android{}, kotlin{}, dependencies{}, configurations.all resolutionStrategy.
- * - Side effects: Enables R8 minification, resource shrinking, and debug-keystore sideload signing for beta release builds; pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
+ * - Side effects: Enables R8 minification, resource shrinking, and persistent release signing (with debug fallback when unconfigured); pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
  */
+import java.io.File
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.isFile) {
+        FileInputStream(propsFile).use { load(it) }
+    }
+}
+val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
+    ?: keystoreProps.getProperty("storeFile")
+val releaseKeystoreFile = releaseKeystorePath?.takeIf { it.isNotBlank() }?.let { path ->
+    val raw = File(path)
+    if (raw.isAbsolute) raw else rootProject.file(path)
+}?.takeIf { it.isFile }
+val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+    ?: keystoreProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("KEY_ALIAS")
+    ?: keystoreProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+    ?: keystoreProps.getProperty("keyPassword")
+val hasReleaseSigning = releaseKeystoreFile != null &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "id.sanja.launcher"
@@ -23,11 +50,30 @@ android {
         versionName = "beta v0.1"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("Release keystore not configured; falling back to debug signing.")
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
