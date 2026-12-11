@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing and inline notification dots/previews) and All Apps.
+ * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather/Calendar Agenda using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing, inline notification dots/previews, pop-up folder chevron indicator, and swipe-right pop-up gesture) and All Apps.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
- * - Dependencies: IconLoader, NotificationSummary, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
+ * - Dependencies: IconLoader, NotificationSummary, CalendarEvent, CalendarRepository, NiagaraIcons, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
  * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, refreshFavorites, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
- * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/media/AppWidgets with cached date formatters, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions for hidden labels, and clean CustomWidgetHolder detachment on recycle.
+ * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached date formatters, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
  */
 package id.sanja.launcher.ui
 
@@ -20,8 +20,10 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
@@ -31,6 +33,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
+import id.sanja.launcher.calendar.CalendarEvent
+import id.sanja.launcher.calendar.CalendarRepository
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.NotificationSummary
@@ -46,6 +50,7 @@ import id.sanja.launcher.widget.WidgetHostManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private fun Context.dp(value: Number): Int =
     (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
@@ -81,6 +86,9 @@ class HomeAdapter(
     private val onAppClick: (AppRepository.InstalledApp, View) -> Unit,
     private val onAppLongClick: (AppRepository.InstalledApp, View) -> Unit,
     private val notificationSummary: (String) -> NotificationSummary? = { null },
+    private val calendarEvent: () -> CalendarEvent? = { null },
+    private val folderAppCount: (String) -> Int = { 0 },
+    private val onAppSwipeRight: (AppRepository.InstalledApp, View) -> Unit = { _, _ -> },
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var rows: List<ListRow> = emptyList()
@@ -314,9 +322,62 @@ class HomeAdapter(
         dateWeatherRow.addView(date)
         dateWeatherRow.addView(weatherChip)
 
+        val agendaRipple = roundedWallpaperRipple(ctx, isDarkWallpaper = true)
+        val agendaRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            background = agendaRipple
+            setPadding(ctx.dp(4), ctx.dp(2), ctx.dp(4), ctx.dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = ctx.dp(Tokens.HEADER_INDENT - 4)
+                topMargin = ctx.dp(Tokens.AGENDA_PAD_TOP)
+            }
+        }
+        val agendaIcon = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val size = ctx.dp(14)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = ctx.dp(6)
+            }
+        }
+        val agendaText = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = LauncherFonts.ui(ctx)
+            includeFontPadding = true
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        agendaRow.addView(agendaIcon)
+        agendaRow.addView(agendaText)
+        agendaRow.setOnTouchListener(pressTouchListener)
+
         block.addView(time)
         block.addView(dateWeatherRow)
-        block.tag = ClockRefs(date, time, dateWeatherRow, weatherChip, weatherDrawable, weatherText, dateRipple, weatherRipple)
+        block.addView(agendaRow)
+        block.tag = ClockRefs(
+            date = date,
+            time = time,
+            dateWeatherRow = dateWeatherRow,
+            weatherChip = weatherChip,
+            weatherDrawable = weatherDrawable,
+            weatherText = weatherText,
+            agendaRow = agendaRow,
+            agendaIcon = agendaIcon,
+            agendaText = agendaText,
+            dateRipple = dateRipple,
+            weatherRipple = weatherRipple,
+            agendaRipple = agendaRipple,
+        )
         return block
     }
 
@@ -346,6 +407,16 @@ class HomeAdapter(
                 refs.dateWeatherRow.layoutParams = lp
             }
         }
+        (refs.agendaRow.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val targetStart = if (cfg.clockAlign == HomeAlign.START) ctx.dp(Tokens.HEADER_INDENT) else 0
+            val targetEnd = if (cfg.clockAlign == HomeAlign.END) ctx.dp(Tokens.HEADER_INDENT) else 0
+            if (lp.gravity != alignGravity || lp.marginStart != targetStart || lp.marginEnd != targetEnd) {
+                lp.gravity = alignGravity
+                lp.marginStart = targetStart
+                lp.marginEnd = targetEnd
+                refs.agendaRow.layoutParams = lp
+            }
+        }
 
         val p = theme()
         ensureDateFormats()
@@ -368,6 +439,7 @@ class HomeAdapter(
             val csl = if (p.isDarkWallpaper) darkWallpaperRippleCsl else lightWallpaperRippleCsl
             refs.dateRipple.setColor(csl)
             refs.weatherRipple.setColor(csl)
+            refs.agendaRipple.setColor(csl)
         }
 
         if (showWeather()) {
@@ -406,6 +478,32 @@ class HomeAdapter(
             }
         } else {
             refs.weatherChip.visibility = View.GONE
+        }
+
+        val event = calendarEvent()
+        if (event != null) {
+            refs.agendaRow.visibility = View.VISIBLE
+            refs.agendaText.text = CalendarRepository.formatEventSummary(
+                event,
+                reusableDate.time,
+                is24,
+                ctx.getString(R.string.agenda_all_day),
+                ctx.getString(R.string.agenda_now),
+            )
+            refs.agendaText.typeface = clockTf
+            refs.agendaText.setTextColor(p.muted)
+            refs.agendaText.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
+            if (refs.agendaIconColor != p.muted) {
+                refs.agendaIconColor = p.muted
+                refs.agendaIcon.setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.CALENDAR, p.muted))
+            }
+            refs.agendaRow.setOnClickListener { onDateClick() }
+            refs.agendaRow.setOnLongClickListener {
+                onClockLongClick()
+                true
+            }
+        } else {
+            refs.agendaRow.visibility = View.GONE
         }
 
         refs.time.setOnClickListener { onClockClick() }
@@ -528,7 +626,6 @@ class HomeAdapter(
                 Gravity.START or Gravity.CENTER_VERTICAL,
             )
         }
-        content.setOnTouchListener(pressTouchListener)
         val iconContainer = FrameLayout(ctx).apply {
             clipChildren = false
             clipToPadding = false
@@ -607,13 +704,119 @@ class HomeAdapter(
                 topMargin = ctx.dp(1)
             }
         }
+        val folderChevron = ImageView(ctx).apply {
+            visibility = View.GONE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            isClickable = true
+            isFocusable = true
+            contentDescription = ctx.getString(R.string.popup_folder_header)
+            val pad = ctx.dp(5)
+            setPadding(pad, pad, pad, pad)
+            val hitSize = ctx.dp(24)
+            layoutParams = LinearLayout.LayoutParams(hitSize, hitSize).apply {
+                marginStart = ctx.dp(4)
+            }
+        }
         textColumn.addView(label)
         textColumn.addView(preview)
         content.addView(iconContainer)
         content.addView(textColumn)
+        content.addView(folderChevron)
         wrapper.addView(content)
-        wrapper.tag = RowRefs(iconContainer, icon, notifDot, dotDrawable, textColumn, label, preview, content, contentRipple)
+        val refs = RowRefs(
+            iconContainer = iconContainer,
+            icon = icon,
+            notifDot = notifDot,
+            dotDrawable = dotDrawable,
+            textColumn = textColumn,
+            label = label,
+            preview = preview,
+            folderChevron = folderChevron,
+            content = content,
+            contentRipple = contentRipple,
+        )
+        attachRowSwipeTouchListener(ctx, content, refs)
+        wrapper.tag = refs
         return wrapper
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachRowSwipeTouchListener(ctx: Context, target: View, refs: RowRefs) {
+        val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+        val swipeTriggerPx = ctx.dpFloat(36)
+        val maxShiftPx = ctx.dpFloat(28)
+        var downX = 0f
+        var downY = 0f
+        var swiping = false
+        var triggered = false
+
+        target.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    swiping = false
+                    triggered = false
+                    v.animate()
+                        .scaleX(Tokens.PRESS_SCALE).scaleY(Tokens.PRESS_SCALE)
+                        .setDuration(Tokens.PRESS_DURATION_MS.toLong())
+                        .setInterpolator(pressInterpolator)
+                        .start()
+                    false
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (!refs.swipeEnabled) return@setOnTouchListener false
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!swiping && dx > touchSlop * 0.7f && abs(dx) > abs(dy) * 1.5f) {
+                        swiping = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        v.cancelLongPress()
+                        v.isPressed = false
+                        v.animate().cancel()
+                        v.scaleX = 1f
+                        v.scaleY = 1f
+                    }
+                    if (swiping) {
+                        if (!triggered) {
+                            v.translationX = (dx * 0.45f).coerceIn(0f, maxShiftPx)
+                            if (dx > swipeTriggerPx && abs(dx) > abs(dy) * 1.5f) {
+                                triggered = true
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                                v.animate()
+                                    .translationX(0f)
+                                    .setDuration(160L)
+                                    .setInterpolator(pressInterpolator)
+                                    .start()
+                                refs.boundApp?.let { app -> onAppSwipeRight(app, v) }
+                            }
+                        }
+                        return@setOnTouchListener true
+                    }
+                    false
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate()
+                        .scaleX(1f).scaleY(1f)
+                        .translationX(0f)
+                        .setDuration(if (swiping) 160L else Tokens.PRESS_DURATION_MS.toLong())
+                        .setInterpolator(pressInterpolator)
+                        .start()
+                    if (swiping) {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        v.isPressed = false
+                        swiping = false
+                        return@setOnTouchListener true
+                    }
+                    false
+                }
+
+                else -> false
+            }
+        }
     }
 
     // ----------------------------------------------------------------- bind
@@ -703,15 +906,19 @@ class HomeAdapter(
                 val refs = holder.refs
                 val ctx = refs.content.context
                 val cfg = layoutConfig()
-                val hideLabel = isHomeMode && item.isFavorite && hideFavoriteLabels()
-                val summary = if (isHomeMode && item.isFavorite) {
+                val isHomeFav = isHomeMode && item.isFavorite
+                val hideLabel = isHomeFav && hideFavoriteLabels()
+                val hasFolder = isHomeFav && folderAppCount(app.key) > 0
+                val summary = if (isHomeFav) {
                     notificationSummary(app.component.packageName)
                 } else {
                     null
                 }
                 val showDot = summary != null && summary.count > 0
                 val previewText = summary?.previewText
-                val showPreview = isHomeMode && item.isFavorite && !hideLabel && !previewText.isNullOrBlank()
+                val showPreview = isHomeFav && !hideLabel && !previewText.isNullOrBlank()
+                refs.boundApp = app
+                refs.swipeEnabled = isHomeFav
 
                 val iconPx = ctx.dp(cfg.iconSizeDp)
                 (refs.iconContainer.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
@@ -755,7 +962,8 @@ class HomeAdapter(
                             Tokens.ROW_ICON_INSET +
                             cfg.iconSizeDp +
                             Tokens.LABEL_GAP +
-                            Tokens.ROW_LABEL_END_PAD,
+                            Tokens.ROW_LABEL_END_PAD +
+                            if (hasFolder) 28 else 0,
                     )).coerceAtLeast(ctx.dp(72))
                 if (refs.label.maxWidth != dynamicMaxLabelW) {
                     refs.label.maxWidth = dynamicMaxLabelW
@@ -775,12 +983,39 @@ class HomeAdapter(
                 val firstChild = refs.content.getChildAt(0)
                 if (rightAligned && firstChild === refs.iconContainer) {
                     refs.content.removeAllViews()
+                    refs.content.addView(refs.folderChevron)
                     refs.content.addView(refs.textColumn)
                     refs.content.addView(refs.iconContainer)
                 } else if (!rightAligned && firstChild !== refs.iconContainer) {
                     refs.content.removeAllViews()
                     refs.content.addView(refs.iconContainer)
                     refs.content.addView(refs.textColumn)
+                    refs.content.addView(refs.folderChevron)
+                }
+                (refs.folderChevron.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    val startGap = if (rightAligned) 0 else ctx.dp(4)
+                    val endGap = if (rightAligned) ctx.dp(4) else 0
+                    if (lp.marginStart != startGap || lp.marginEnd != endGap) {
+                        lp.marginStart = startGap
+                        lp.marginEnd = endGap
+                        refs.folderChevron.layoutParams = lp
+                    }
+                }
+                if (hasFolder) {
+                    refs.folderChevron.visibility = View.VISIBLE
+                    if (refs.folderChevronColor != p.muted) {
+                        refs.folderChevronColor = p.muted
+                        refs.folderChevron.setImageDrawable(
+                            NiagaraIcons.create(NiagaraIcons.Kind.CHEVRON_RIGHT, p.muted),
+                        )
+                    }
+                    refs.folderChevron.setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onAppSwipeRight(app, refs.content)
+                    }
+                } else {
+                    refs.folderChevron.visibility = View.GONE
+                    refs.folderChevron.setOnClickListener(null)
                 }
                 (refs.textColumn.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                     val startGap = if (rightAligned) 0 else ctx.dp(Tokens.LABEL_GAP)
@@ -867,6 +1102,9 @@ class HomeAdapter(
             }
             is AppHolder -> {
                 holder.refs.content.animate().cancel()
+                holder.refs.content.translationX = 0f
+                holder.refs.boundApp = null
+                holder.refs.swipeEnabled = false
             }
         }
         super.onViewRecycled(holder)
@@ -890,9 +1128,13 @@ class HomeAdapter(
         val textColumn: LinearLayout,
         val label: TextView,
         val preview: TextView,
+        val folderChevron: ImageView,
         val content: LinearLayout,
         val contentRipple: RippleDrawable,
         var rippleDark: Boolean? = null,
+        var folderChevronColor: Int? = null,
+        var boundApp: AppRepository.InstalledApp? = null,
+        var swipeEnabled: Boolean = false,
     )
 
     private class ClockRefs(
@@ -902,9 +1144,14 @@ class HomeAdapter(
         val weatherChip: LinearLayout,
         val weatherDrawable: WeatherIconDrawable,
         val weatherText: TextView,
+        val agendaRow: LinearLayout,
+        val agendaIcon: ImageView,
+        val agendaText: TextView,
         val dateRipple: RippleDrawable,
         val weatherRipple: RippleDrawable,
+        val agendaRipple: RippleDrawable,
         var rippleDark: Boolean? = null,
+        var agendaIconColor: Int? = null,
     )
 
     private class TopPaddingHolder(val space: View) : RecyclerView.ViewHolder(space)

@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, AppPicker, WidgetPicker, tracked Weather/Rename/SpaceGrid/Confirm dialogs, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, tracked Weather/Rename/SpaceGrid/Confirm dialogs, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, LauncherPrefs, NotificationBadgeStore, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
+ * - Dependencies: AppRepository, IconLoader, LauncherPrefs, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
  * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, collects notification badge summaries to live-refresh Home favorites, releases widget picker executors on destroy, loads app popup shortcuts off the main thread on Dispatchers.IO, avoids redundant workspace pager/settings rebuilds, persists slider layouts on drag completion, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR and location permissions, releases widget picker executors on destroy, loads app popup shortcuts off the main thread on Dispatchers.IO, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -48,6 +48,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
+import id.sanja.launcher.calendar.CalendarRepository
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.LauncherPrefs
@@ -97,6 +98,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private val weatherRepository: WeatherRepository by inject()
     private val mediaRepository: MediaRepository by inject()
     private val notificationBadgeStore: NotificationBadgeStore by inject()
+    private val calendarRepository: CalendarRepository by inject()
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var backgroundTint: View
@@ -113,6 +115,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private lateinit var widgetResizeBar: WidgetResizeBarView
     private lateinit var searchOverlay: SearchOverlayView
     private lateinit var appPopup: AppPopupView
+    private lateinit var folderPickerSheet: FolderPickerSheetView
     private lateinit var settingsSheet: SettingsSheetView
     private lateinit var styleFontSheet: StyleFontSheetView
     private lateinit var gestureController: HomeGestureController
@@ -195,9 +198,20 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
     }
 
+    private val calendarPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted && prefs.showCalendarAgenda()) {
+            calendarRepository.refresh()
+        }
+        if (::homeAdapter.isInitialized) homeAdapter.refreshClock()
+        if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
+    }
+
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (::homeAdapter.isInitialized) homeAdapter.refreshClock()
+            if (prefs.showCalendarAgenda()) calendarRepository.refresh()
         }
     }
 
@@ -244,6 +258,9 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             onAppClick = ::launchApp,
             onAppLongClick = { app, _ -> openAppPopup(app) },
             notificationSummary = { pkg -> notificationBadgeStore.summaryFor(pkg) },
+            calendarEvent = { if (prefs.showCalendarAgenda()) calendarRepository.nextEvent.value else null },
+            folderAppCount = { key -> prefs.folderApps(key).size },
+            onAppSwipeRight = { app, _ -> openAppPopup(app) },
         )
         list.layoutManager = layoutManager
         list.adapter = homeAdapter
@@ -259,6 +276,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             when {
                 styleFontSheet.isOpen -> styleFontSheet.dismiss()
                 settingsSheet.isOpen -> settingsSheet.dismiss()
+                folderPickerSheet.isOpen -> folderPickerSheet.dismiss()
                 appPopup.isOpen -> appPopup.dismiss()
                 widgetPickerSheet.isOpen -> widgetPickerSheet.dismiss()
                 appPickerSheet.isOpen -> appPickerSheet.dismiss()
@@ -306,6 +324,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                         homeAdapter.refreshFavorites()
                     }
                 }
+                launch {
+                    calendarRepository.nextEvent.collect {
+                        homeAdapter.refreshClock()
+                    }
+                }
             }
         }
     }
@@ -329,6 +352,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             workspaceOverview.dismiss(notifyDismissed = false)
         }
         if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
+        if (::folderPickerSheet.isInitialized && folderPickerSheet.isOpen) folderPickerSheet.dismiss()
         if (::appPopup.isInitialized && appPopup.isOpen) appPopup.dismiss()
         if (::searchOverlay.isInitialized && searchOverlay.isOpen) searchOverlay.close()
         if (currentMode != SurfaceMode.HOME) {
@@ -350,6 +374,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             dismissAllDialogs()
             if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.dismiss()
             if (::settingsSheet.isInitialized && settingsSheet.isOpen) settingsSheet.dismiss()
+            if (::folderPickerSheet.isInitialized && folderPickerSheet.isOpen) folderPickerSheet.dismiss()
             if (::appPopup.isInitialized && appPopup.isOpen) appPopup.dismiss()
             if (::widgetPickerSheet.isInitialized && widgetPickerSheet.isOpen) widgetPickerSheet.dismiss()
             if (::appPickerSheet.isInitialized && appPickerSheet.isOpen) appPickerSheet.dismiss()
@@ -370,6 +395,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         super.onResume()
         if (prefs.showMediaPlayer()) mediaRepository.refresh()
         if (prefs.showWeather()) weatherRepository.refreshIfStale()
+        if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
         applyThemeAndBars()
     }
 
@@ -537,6 +563,24 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             )
         }
 
+        folderPickerSheet = FolderPickerSheetView(
+            context = this,
+            iconLoader = iconLoader,
+            callbacks = object : FolderPickerSheetView.Callbacks {
+                override fun onSaveFolder(ownerKey: String, selectedAppKeys: List<String>) {
+                    prefs.setFolderApps(ownerKey, selectedAppKeys)
+                    homeAdapter.refreshFavorites()
+                }
+
+                override fun onDismissed() = Unit
+            },
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
         settingsSheet = SettingsSheetView(this, iconLoader, settingsCallbacks).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -690,6 +734,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                     widgetMenu.isOpen ||
                     widgetPickerSheet.isOpen ||
                     appPickerSheet.isOpen ||
+                    folderPickerSheet.isOpen ||
                     settingsSheet.isOpen ||
                     styleFontSheet.isOpen ||
                     appPopup.isOpen ||
@@ -709,6 +754,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         root.addView(appPickerSheet)
         root.addView(widgetPickerSheet)
         root.addView(appPopup)
+        root.addView(folderPickerSheet)
         root.addView(settingsSheet)
         root.addView(styleFontSheet)
         return root
@@ -757,6 +803,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 bottomInset = maxOf(bars.bottom, ime.bottom),
             )
             appPopup.updateInsets(top = bars.top, bottom = bars.bottom)
+            folderPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             appPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             widgetPickerSheet.updateInsets(top = bars.top, bottom = bars.bottom)
             settingsSheet.updateInsets(bottom = bars.bottom)
@@ -796,6 +843,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (::widgetResizeBar.isInitialized && widgetResizeBar.isOpen) widgetResizeBar.applyLiveTheme(p)
         if (::widgetPickerSheet.isInitialized && widgetPickerSheet.isOpen) widgetPickerSheet.applyLiveTheme(p)
         if (::appPickerSheet.isInitialized && appPickerSheet.isOpen) appPickerSheet.applyLiveTheme(p)
+        if (::folderPickerSheet.isInitialized && folderPickerSheet.isOpen) folderPickerSheet.applyLiveTheme(p)
         if (::styleFontSheet.isInitialized && styleFontSheet.isOpen) styleFontSheet.applyLiveTheme(p)
         if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
         if (::workspaceOverview.isInitialized && workspaceOverview.isOpen) {
@@ -946,6 +994,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         val displayLabel = if (isFav) resolveFavoriteLabel(app, customLabelsCache) else app.label
         val canMoveUp = isFav && favIdx > 0
         val canMoveDown = isFav && favIdx < favList.lastIndex
+        val folderApps = if (isFav) {
+            prefs.folderApps(app.key).mapNotNull { key -> appsByKey[key] }
+        } else {
+            emptyList()
+        }
         val densityDpi = resources.displayMetrics.densityDpi
 
         appPopupLoadJob = lifecycleScope.launch {
@@ -966,12 +1019,37 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 shortcutIcons = shortcutIcons,
                 palette = wallpaperTheme.palette,
                 appTypeface = appTypefaceCache,
+                folderApps = folderApps,
             )
         }
     }
 
+    private fun openFolderPicker(ownerApp: AppRepository.InstalledApp) {
+        val displayLabel = resolveFavoriteLabel(ownerApp, customLabelsCache)
+        val hiddenKeys = prefs.hidden()
+        val currentSelected = prefs.folderApps(ownerApp.key).toSet()
+        val selectable = allApps.filter { it.key !in hiddenKeys || it.key in currentSelected }
+        folderPickerSheet.open(
+            ownerApp = ownerApp,
+            ownerDisplayLabel = displayLabel,
+            allApps = selectable,
+            selectedKeys = currentSelected,
+            palette = wallpaperTheme.palette,
+            appTypeface = appTypefaceCache,
+        )
+    }
+
     private fun handlePopupAction(action: AppPopupView.PopupAction) {
         when (action) {
+            is AppPopupView.PopupAction.LaunchFolderApp -> {
+                launchApp(action.app, action.source)
+                if (searchOverlay.isOpen) searchOverlay.close()
+            }
+
+            is AppPopupView.PopupAction.EditPopupFolder -> {
+                openFolderPicker(action.app)
+            }
+
             is AppPopupView.PopupAction.LaunchShortcut -> {
                 val opts = ActivityOptions
                     .makeScaleUpAnimation(
@@ -1145,6 +1223,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             swipeDownStatusBar = prefs.swipeDownStatusBar(),
             hasAccessibilityAccess = LauncherAccessibilityService.isEnabled(this),
             palette = wallpaperTheme.palette,
+            showCalendarAgenda = prefs.showCalendarAgenda(),
+            hasCalendarAccess = calendarRepository.hasCalendarPermission(),
         )
     }
 
@@ -2039,6 +2119,25 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             homeAdapter.refreshClock()
         }
 
+        override fun onToggleShowCalendarAgenda(show: Boolean) {
+            prefs.setShowCalendarAgenda(show)
+            if (show) {
+                if (calendarRepository.hasCalendarPermission()) {
+                    calendarRepository.refresh()
+                } else {
+                    calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                }
+            } else {
+                calendarRepository.clear()
+            }
+            homeAdapter.refreshClock()
+            scheduleSettingsRefresh()
+        }
+
+        override fun onGrantCalendarAccess() {
+            calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+        }
+
         override fun onToggleShowMediaPlayer(show: Boolean) {
             prefs.setShowMediaPlayer(show)
             if (show) {
@@ -2139,6 +2238,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         refreshAppIconSizes()
         weatherRepository.clearCache()
         if (prefs.showWeather()) weatherRepository.refreshIfStale()
+        if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
         if (prefs.showMediaPlayer()) mediaRepository.start()
         rebuildLists()
         rebuildWorkspacePages()
@@ -2153,6 +2253,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         spaceViews.values.forEach { it.applyAppTypeface(appTypefaceCache) }
         if (::searchOverlay.isInitialized) searchOverlay.applyAppTypeface(appTypefaceCache)
         if (::appPickerSheet.isInitialized) appPickerSheet.applyAppTypeface(appTypefaceCache)
+        if (::folderPickerSheet.isInitialized) folderPickerSheet.applyAppTypeface(appTypefaceCache)
     }
 
     private fun refreshAppIconSizes() {

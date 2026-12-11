@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/favorite/hidden/weather/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -61,6 +61,8 @@ class SettingsSheetView(
         val swipeDownStatusBar: Boolean,
         val hasAccessibilityAccess: Boolean,
         val palette: WallpaperTheme.Palette,
+        val showCalendarAgenda: Boolean = true,
+        val hasCalendarAccess: Boolean = false,
     )
 
     interface Callbacks {
@@ -78,6 +80,8 @@ class SettingsSheetView(
         fun onToggleShowWeather(show: Boolean)
         fun onConfigureWeatherLocation()
         fun onToggleFahrenheit(fahrenheit: Boolean)
+        fun onToggleShowCalendarAgenda(show: Boolean) {}
+        fun onGrantCalendarAccess() {}
         fun onToggleShowMediaPlayer(show: Boolean)
         fun onGrantMediaAccess()
         fun onToggleDoubleTapLock(enabled: Boolean)
@@ -317,6 +321,25 @@ class SettingsSheetView(
                     checked = state.useFahrenheit,
                     ui = ui,
                 ) { callbacks.onToggleFahrenheit(it) },
+            )
+        }
+        featuresCard.addView(
+            buildSwitchRow(
+                icon = NiagaraIcons.Kind.CALENDAR,
+                label = context.getString(R.string.settings_show_calendar_agenda),
+                checked = state.showCalendarAgenda,
+                ui = ui,
+            ) { callbacks.onToggleShowCalendarAgenda(it) },
+        )
+        if (state.showCalendarAgenda && !state.hasCalendarAccess) {
+            featuresCard.addView(
+                NiagaraChrome.buildActionRow(
+                    context,
+                    NiagaraIcons.Kind.CALENDAR,
+                    context.getString(R.string.settings_calendar_grant_access),
+                    ui,
+                    accented = true,
+                ) { callbacks.onGrantCalendarAccess() },
             )
         }
         featuresCard.addView(

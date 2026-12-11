@@ -1,7 +1,7 @@
 /*
  * Header Doc:
  * - Purpose: Vector Canvas icon drawables replacing all Unicode glyphs across launcher chrome.
- * - Used by: AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, SettingsSheetView, SearchOverlayView, dialogs, and overview.
+ * - Used by: HomeAdapter, AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, SettingsSheetView, SearchOverlayView, dialogs, and overview.
  * - Dependencies: android.graphics.*, android.graphics.drawable.Drawable.
  * - Public entries: NiagaraIcons.Kind, NiagaraIcons.create.
  * - Side effects: None (renders self-contained procedural vector paths on Canvas).
@@ -56,6 +56,8 @@ object NiagaraIcons {
         CLOCK,
         WALLPAPER,
         FONT,
+        CALENDAR,
+        FOLDER,
     }
 
     fun create(kind: Kind, color: Int): Drawable = VectorDrawable(kind, color)
@@ -344,6 +346,28 @@ object NiagaraIcons {
                     canvas.drawLine(5.8f, 14.2f, 11.0f, 14.2f, strokePaint)
                     canvas.drawCircle(17.0f, 14.8f, 2.8f, strokePaint)
                     canvas.drawLine(19.8f, 11.6f, 19.8f, 18.2f, strokePaint)
+                }
+                Kind.CALENDAR -> {
+                    rect.set(4.5f, 5.8f, 19.5f, 19.5f)
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, strokePaint)
+                    canvas.drawLine(8.5f, 3.8f, 8.5f, 7.2f, strokePaint)
+                    canvas.drawLine(15.5f, 3.8f, 15.5f, 7.2f, strokePaint)
+                    canvas.drawLine(4.5f, 10.2f, 19.5f, 10.2f, strokePaint)
+                    canvas.drawCircle(9.0f, 14.4f, 1.15f, fillPaint)
+                }
+                Kind.FOLDER -> {
+                    path.moveTo(4.5f, 7.8f)
+                    path.quadTo(4.5f, 5.8f, 6.5f, 5.8f)
+                    path.lineTo(10.0f, 5.8f)
+                    path.lineTo(11.8f, 8.0f)
+                    path.lineTo(17.5f, 8.0f)
+                    path.quadTo(19.5f, 8.0f, 19.5f, 10.0f)
+                    path.lineTo(19.5f, 16.8f)
+                    path.quadTo(19.5f, 18.8f, 17.5f, 18.8f)
+                    path.lineTo(6.5f, 18.8f)
+                    path.quadTo(4.5f, 18.8f, 4.5f, 16.8f)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
                 }
             }
 

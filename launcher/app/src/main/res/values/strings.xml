@@ -2,9 +2,9 @@
 <!--
 Header Doc:
 - Purpose: Core UI strings for home, clock/weather, media player, gestures, confirmation/disclosure dialogs, move-widget and icon size customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, AppPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
 - Side effects: None.
 -->
 <resources>
@@ -23,6 +23,7 @@ Header Doc:
     <string name="action_app_info">App info</string>
     <string name="action_uninstall">Uninstall</string>
     <string name="action_rename">Rename</string>
+    <string name="action_edit_popup_folder">Edit pop-up folder</string>
     <string name="rename_title">Rename favorite</string>
     <string name="rename_hint">App name</string>
     <string name="rename_original_fmt">Original: %1$s</string>
@@ -50,6 +51,8 @@ Header Doc:
     <string name="settings_weather_location_auto">Current location</string>
     <string name="settings_weather_location_unset">Tap to set</string>
     <string name="settings_weather_fahrenheit">Use Fahrenheit (°F)</string>
+    <string name="settings_show_calendar_agenda">Show calendar agenda</string>
+    <string name="settings_calendar_grant_access">Grant calendar access</string>
     <string name="settings_show_media_player">Show media player</string>
     <string name="settings_media_grant_access">Grant notification access for media</string>
     <string name="settings_gestures_section">Gestures</string>
@@ -108,6 +111,13 @@ Header Doc:
 
     <string name="empty_favorites_hint">Scroll the alphabet on the right to browse apps</string>
     <string name="popup_shortcuts_header">Shortcuts</string>
+    <string name="popup_folder_header">Pop-up folder</string>
+    <string name="folder_picker_title_fmt">Pop-up for %1$s</string>
+    <string name="folder_picker_search_hint">Search apps to add</string>
+    <string name="folder_picker_done">Done</string>
+    <string name="folder_picker_count_fmt">%1$d selected</string>
+    <string name="agenda_all_day">All day</string>
+    <string name="agenda_now">Now</string>
 
     <string name="action_add_widget">Add custom widget</string>
     <string name="action_change_wallpaper">Change wallpaper</string>

@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style tonal in-place app pop-up card showing app shortcuts and core actions with dismiss-safe click guards.
- * - Used by: HomeActivity (on long-press of any app row).
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Purpose: Niagara-style tonal in-place app pop-up card showing grouped pop-up folder apps, app shortcuts, and core actions (including Edit pop-up folder) with dismiss-safe click guards.
+ * - Used by: HomeActivity (on long-press or swipe-right of any app row).
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
  * - Side effects: Animates card presentation with emphasized curves; dispatches PopupAction callbacks to HomeActivity.
  */
@@ -40,6 +40,8 @@ class AppPopupView(
 ) : FrameLayout(context) {
 
     sealed interface PopupAction {
+        data class LaunchFolderApp(val app: AppRepository.InstalledApp, val source: View) : PopupAction
+        data class EditPopupFolder(val app: AppRepository.InstalledApp) : PopupAction
         data class LaunchShortcut(val shortcut: ShortcutInfo, val source: View) : PopupAction
         data class ToggleFavorite(val app: AppRepository.InstalledApp) : PopupAction
         data class MoveFavorite(val app: AppRepository.InstalledApp, val delta: Int) : PopupAction
@@ -120,6 +122,7 @@ class AppPopupView(
         shortcutIcons: List<Drawable?>,
         palette: WallpaperTheme.Palette,
         appTypeface: Typeface = LauncherFonts.ui(context),
+        folderApps: List<AppRepository.InstalledApp> = emptyList(),
     ) {
         isDismissing = false
         val ui = palette.ui
@@ -153,6 +156,34 @@ class AppPopupView(
         header.addView(title)
         rowsContainer.addView(header)
         rowsContainer.addView(divider(ui.divider))
+
+        if (folderApps.isNotEmpty()) {
+            val folderCard = NiagaraChrome.buildSectionCard(
+                ctx = context,
+                ui = ui,
+                title = context.getString(R.string.popup_folder_header),
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginStart = context.dp(6)
+                    marginEnd = context.dp(6)
+                    topMargin = context.dp(4)
+                    bottomMargin = context.dp(6)
+                }
+            }
+            for (folderApp in folderApps) {
+                folderCard.addView(
+                    buildFolderAppRow(folderApp, appTypeface, ui) { rowView ->
+                        dismiss()
+                        onAction(PopupAction.LaunchFolderApp(folderApp, rowView))
+                    },
+                )
+            }
+            rowsContainer.addView(folderCard)
+            rowsContainer.addView(divider(ui.divider))
+        }
 
         if (shortcuts.isNotEmpty()) {
             val sectionHeader = TextView(context).apply {
@@ -212,6 +243,12 @@ class AppPopupView(
                 actionRow(NiagaraIcons.Kind.EDIT, context.getString(R.string.action_rename), ui) {
                     dismiss()
                     onAction(PopupAction.RenameApp(app))
+                },
+            )
+            rowsContainer.addView(
+                actionRow(NiagaraIcons.Kind.FOLDER, context.getString(R.string.action_edit_popup_folder), ui) {
+                    dismiss()
+                    onAction(PopupAction.EditPopupFolder(app))
                 },
             )
         }
@@ -291,6 +328,47 @@ class AppPopupView(
         ).apply {
             bottomMargin = context.dp(2)
         }
+    }
+
+    private fun buildFolderAppRow(
+        folderApp: AppRepository.InstalledApp,
+        appTypeface: Typeface,
+        ui: UiTheme.Palette,
+        onClick: (View) -> Unit,
+    ): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
+            minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
+            setPadding(context.dp(10), context.dp(6), context.dp(12), context.dp(6))
+        }
+        val icon = ImageView(context).apply {
+            setImageDrawable(iconLoader.iconFor(folderApp))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(context.dp(34), context.dp(34))
+        }
+        val text = TextView(context).apply {
+            text = folderApp.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = appTypeface
+            setTextColor(ui.onSurface)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = context.dp(14)
+            }
+        }
+        row.addView(icon)
+        row.addView(text)
+        row.setOnClickListener {
+            if (isDismissing) return@setOnClickListener
+            onClick(row)
+        }
+        NiagaraMotion.attachPressScale(row, 0.98f)
+        return row
     }
 
     private fun buildShortcutRow(

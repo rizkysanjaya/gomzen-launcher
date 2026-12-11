@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, custom labels, hidden apps, weather, media, gestures, Home layout, custom widgets, and custom Space pages).
- * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository.
- * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem, SpacePageConfig.
- * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
+ * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, custom widgets, and custom Space pages).
+ * - Used by: LauncherApp (Koin), HomeActivity, SettingsSheetView, WeatherRepository, CalendarRepository.
+ * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, CustomWidgetItem, SpacePageConfig, PopupFolder.
+ * - Public entries: LauncherPrefs (ensureInitialized, favorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, folderApps, setFolderApps, hidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
  * - Side effects: Reads and asynchronously writes SharedPreferences ("niagara_core"); maintains synchronized in-memory caches for parsed preference models.
  */
 package id.sanja.launcher.data
@@ -11,6 +11,7 @@ package id.sanja.launcher.data
 import android.content.Context
 import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeLayoutConfig
+import id.sanja.launcher.model.PopupFolder
 import id.sanja.launcher.model.SpacePageConfig
 import id.sanja.launcher.model.SpaceSide
 import id.sanja.launcher.weather.WeatherLocation
@@ -31,6 +32,7 @@ class LauncherPrefs(context: Context) {
     private var homeLayoutCache: HomeLayoutConfig? = null
     private var customWidgetsCache: List<CustomWidgetItem>? = null
     private var spacePagesCache: List<SpacePageConfig>? = null
+    private var popupFoldersCache: Map<String, List<String>>? = null
 
     fun ensureInitialized(defaultFavorites: List<String>) {
         synchronized(cacheLock) {
@@ -239,6 +241,39 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SHOW_MEDIA_PLAYER, show).apply()
     }
 
+    fun showCalendarAgenda(): Boolean = prefs.getBoolean(KEY_SHOW_CALENDAR_AGENDA, true)
+
+    fun setShowCalendarAgenda(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_CALENDAR_AGENDA, show).apply()
+    }
+
+    fun popupFolders(): Map<String, List<String>> = synchronized(cacheLock) {
+        popupFoldersLocked()
+    }
+
+    fun folderApps(ownerKey: String): List<String> = synchronized(cacheLock) {
+        val trimmedOwner = ownerKey.trim()
+        if (trimmedOwner.isEmpty()) return@synchronized emptyList()
+        popupFoldersLocked()[trimmedOwner].orEmpty()
+    }
+
+    fun setFolderApps(ownerKey: String, appKeys: List<String>) {
+        synchronized(cacheLock) {
+            val trimmedOwner = ownerKey.trim()
+            if (trimmedOwner.isEmpty()) return
+            val filtered = PopupFolder.sanitizeAppKeys(trimmedOwner, appKeys)
+            val map = LinkedHashMap(popupFoldersLocked())
+            if (filtered.isEmpty()) {
+                map.remove(trimmedOwner)
+            } else {
+                map[trimmedOwner] = filtered
+            }
+            val frozen: Map<String, List<String>> = LinkedHashMap(map)
+            popupFoldersCache = frozen
+            prefs.edit().putString(KEY_POPUP_FOLDERS, PopupFolder.encodeMap(frozen)).apply()
+        }
+    }
+
     fun doubleTapToLock(): Boolean = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true)
 
     fun setDoubleTapToLock(enabled: Boolean) {
@@ -365,6 +400,7 @@ class LauncherPrefs(context: Context) {
             homeLayoutCache = HomeLayoutConfig()
             customWidgetsCache = emptyList()
             spacePagesCache = emptyList()
+            popupFoldersCache = null
             prefs.edit()
                 .clear()
                 .putString(KEY_FAVORITES, encodeArray(snapshot))
@@ -453,6 +489,13 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putString(KEY_SPACE_PAGES, SpacePageConfig.encodeList(snapshot)).apply()
     }
 
+    private fun popupFoldersLocked(): Map<String, List<String>> {
+        popupFoldersCache?.let { return it }
+        val parsed = PopupFolder.decodeMap(prefs.getString(KEY_POPUP_FOLDERS, null))
+        popupFoldersCache = parsed
+        return parsed
+    }
+
     private fun encodeArray(list: List<String>): String =
         JSONArray().apply { list.forEach { put(it) } }.toString()
 
@@ -476,6 +519,8 @@ class LauncherPrefs(context: Context) {
         const val KEY_HOME_LAYOUT = "home_layout"
         const val KEY_CUSTOM_WIDGETS = "custom_widgets"
         const val KEY_SPACE_PAGES = "space_pages"
+        const val KEY_POPUP_FOLDERS = "popup_folders"
+        const val KEY_SHOW_CALENDAR_AGENDA = "show_calendar_agenda"
         val FAHRENHEIT_COUNTRIES = setOf("US", "LR", "MM")
     }
 }
