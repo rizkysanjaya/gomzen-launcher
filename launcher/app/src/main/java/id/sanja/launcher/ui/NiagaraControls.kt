@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Custom hand-crafted Niagara UI widgets and chrome builders (zero stock Switch/SeekBar/Dialog chrome).
- * - Used by: SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, pickers, dialogs, and overview.
- * - Dependencies: UiTheme, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.view.*, android.widget.*.
+ * - Purpose: Custom hand-crafted Niagara UI widgets and chrome builders (zero stock Switch/SeekBar/Dialog chrome) with TalkBack accessibility semantics.
+ * - Used by: SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, ConfirmDialog, pickers, dialogs, and overview.
+ * - Dependencies: UiTheme, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.os.Bundle, android.view.*, android.view.accessibility.*, android.widget.*.
  * - Public entries: NiagaraSwitchView, NiagaraSliderView, NiagaraChrome.
- * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach) and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
+ * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach), exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
  */
 package id.sanja.launcher.ui
 
@@ -19,10 +19,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -48,6 +51,20 @@ class NiagaraSwitchView(context: Context) : View(context) {
     init {
         isClickable = true
         isFocusable = true
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Switch"
+                info.isCheckable = true
+                info.isChecked = isChecked
+            }
+
+            override fun onInitializeAccessibilityEvent(host: View, event: AccessibilityEvent) {
+                super.onInitializeAccessibilityEvent(host, event)
+                event.className = "android.widget.Switch"
+                event.isChecked = isChecked
+            }
+        }
         setOnClickListener {
             setChecked(!isChecked, animate = true)
             onCheckedChange?.invoke(isChecked)
@@ -162,6 +179,48 @@ class NiagaraSliderView(context: Context) : View(context) {
     private val trackRect = RectF()
     private val activeRect = RectF()
 
+    init {
+        isFocusable = true
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.SeekBar"
+                info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
+                    AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
+                    minValue.toFloat(),
+                    maxValue.toFloat(),
+                    value.toFloat(),
+                )
+                if (isEnabled) {
+                    if (value < maxValue) {
+                        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                    }
+                    if (value > minValue) {
+                        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                    }
+                }
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                if (!isEnabled) return super.performAccessibilityAction(host, action, args)
+                val delta = when (action) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> 2
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> -2
+                    else -> return super.performAccessibilityAction(host, action, args)
+                }
+                val next = (value + delta).coerceIn(minValue, maxValue)
+                if (next != value) {
+                    value = next
+                    invalidate()
+                    onValueChanged?.invoke(value)
+                    onDragFinished?.invoke(value)
+                    sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED)
+                }
+                return true
+            }
+        }
+    }
+
     fun applyTheme(ui: UiTheme.Palette) {
         theme = ui
         invalidate()
@@ -186,7 +245,7 @@ class NiagaraSliderView(context: Context) : View(context) {
         val d = resources.displayMetrics.density
         setMeasuredDimension(
             resolveSize((160f * d).roundToInt(), widthMeasureSpec),
-            resolveSize((32f * d).roundToInt(), heightMeasureSpec),
+            resolveSize((44f * d).roundToInt(), heightMeasureSpec),
         )
     }
 

@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled, with zero-allocation per-frame drawing.
+ * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled, with zero-allocation per-frame drawing and TalkBack accessibility support.
  * - Used by: HomeActivity.
- * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens.
- * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, hideImmediately, callbacks).
- * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; caches label strings, band metrics, and shadow layers; releases parent intercept on hide/release; triggers CLOCK_TICK haptics.
+ * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens, R.string.alphabet_wave_desc.
+ * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, hideImmediately, performClick, callbacks).
+ * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; caches label strings, band metrics, and shadow layers; releases parent intercept on hide/release; triggers CLOCK_TICK haptics; opens All Apps at top on accessibility click.
  */
 package id.sanja.launcher.ui
 
@@ -21,6 +21,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import id.sanja.launcher.R
 import id.sanja.launcher.model.SurfaceMode
 import id.sanja.launcher.model.WaveEntry
 import id.sanja.launcher.model.WaveKind
@@ -68,6 +69,7 @@ class AlphabetWaveView @JvmOverloads constructor(
     private var handleShadowSet = false
 
     private var isDragging = false
+    private var handlingTouchUp = false
     private var activeIndex = -1
     private var touchY = 0f
 
@@ -115,6 +117,9 @@ class AlphabetWaveView @JvmOverloads constructor(
     private val starPath = Path()
 
     init {
+        isFocusable = true
+        isClickable = true
+        contentDescription = context.getString(R.string.alphabet_wave_desc)
         applyPalette(WallpaperTheme.DARK_WALLPAPER)
     }
 
@@ -354,7 +359,9 @@ class AlphabetWaveView @JvmOverloads constructor(
                     scheduleAutoHide()
                 }
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    handlingTouchUp = true
                     performClick()
+                    handlingTouchUp = false
                 }
                 return true
             }
@@ -435,6 +442,12 @@ class AlphabetWaveView @JvmOverloads constructor(
 
     override fun performClick(): Boolean {
         super.performClick()
+        if (!handlingTouchUp) {
+            val firstLetter = entries.firstOrNull { it.kind == WaveKind.LETTER }
+            if (firstLetter != null) {
+                onSelectLetter?.invoke(firstLetter.symbol, firstLetter.targetPosition)
+            }
+        }
         return true
     }
 

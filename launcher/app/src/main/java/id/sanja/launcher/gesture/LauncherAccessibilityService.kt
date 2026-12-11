@@ -2,14 +2,13 @@
  * Header Doc:
  * - Purpose: Minimal AccessibilityService performing lock-screen and notification-shade global actions without reading screen content.
  * - Used by: AndroidManifest (.gesture.LauncherAccessibilityService), HomeActivity, SettingsSheetView.
- * - Dependencies: android.accessibilityservice.AccessibilityService, Settings.Secure, StatusBarManager reflection fallback.
+ * - Dependencies: android.accessibilityservice.AccessibilityService, Settings.Secure.
  * - Public entries: LauncherAccessibilityService (isEnabled, lockScreen, openNotifications, expandStatusBar).
  * - Side effects: Locks device screen or expands system notification panel via AccessibilityService global actions.
  */
 package id.sanja.launcher.gesture
 
 import android.accessibilityservice.AccessibilityService
-import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -44,6 +43,12 @@ class LauncherAccessibilityService : AccessibilityService() {
 
         fun isEnabled(context: Context): Boolean {
             if (instance != null) return true
+            val accessibilityEnabled = Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0,
+            ) == 1
+            if (!accessibilityEnabled) return false
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -62,16 +67,7 @@ class LauncherAccessibilityService : AccessibilityService() {
         fun openNotifications(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) == true
 
-        @SuppressLint("WrongConstant")
-        fun expandStatusBar(context: Context): Boolean {
-            if (openNotifications()) return true
-            return runCatching {
-                val service = context.getSystemService("statusbar") ?: return false
-                val statusBarManager = Class.forName("android.app.StatusBarManager")
-                val expand = statusBarManager.getMethod("expandNotificationsPanel")
-                expand.invoke(service)
-                true
-            }.getOrDefault(false)
-        }
+        @Suppress("UNUSED_PARAMETER")
+        fun expandStatusBar(context: Context): Boolean = openNotifications()
     }
 }

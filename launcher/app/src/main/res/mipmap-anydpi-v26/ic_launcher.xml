@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Adaptive and monochrome launcher app icon descriptor (API 26+).
+  - Used by: AndroidManifest.xml (android:icon="@mipmap/ic_launcher").
+  - Dependencies: @drawable/ic_launcher_background, @drawable/ic_launcher_foreground, @drawable/ic_launcher_monochrome.
+  - Public entries: @mipmap/ic_launcher.
+  - Side effects: None (static resource).
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

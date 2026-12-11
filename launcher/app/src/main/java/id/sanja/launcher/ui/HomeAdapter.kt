@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing) and All Apps.
+ * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing and inline notification dots/previews) and All Apps.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
- * - Dependencies: IconLoader, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
- * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
- * - Side effects: Binds layout spacing/alignment/icons/text/weather/media/AppWidgets with cached date formatters, shared press listener/interpolator, reused RippleDrawables, and clean CustomWidgetHolder detachment on recycle.
+ * - Dependencies: IconLoader, NotificationSummary, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
+ * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, refreshFavorites, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
+ * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/media/AppWidgets with cached date formatters, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions for hidden labels, and clean CustomWidgetHolder detachment on recycle.
  */
 package id.sanja.launcher.ui
 
@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
+import id.sanja.launcher.data.NotificationSummary
 import id.sanja.launcher.media.MediaState
 import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeAlign
@@ -79,6 +80,7 @@ class HomeAdapter(
     private val onCustomWidgetLongClick: (CustomWidgetItem) -> Unit,
     private val onAppClick: (AppRepository.InstalledApp, View) -> Unit,
     private val onAppLongClick: (AppRepository.InstalledApp, View) -> Unit,
+    private val notificationSummary: (String) -> NotificationSummary? = { null },
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var rows: List<ListRow> = emptyList()
@@ -133,6 +135,15 @@ class HomeAdapter(
     fun refreshMedia() {
         val idx = rows.indexOfFirst { it is ListRow.MediaPlayer }
         if (idx >= 0) notifyItemChanged(idx)
+    }
+
+    fun refreshFavorites() {
+        if (!isHomeMode) return
+        for (i in rows.indices) {
+            if (rows[i] is ListRow.AppRow) {
+                notifyItemChanged(i)
+            }
+        }
     }
 
     fun updateLiveTopPaddingPx(recyclerView: RecyclerView, heightPx: Int) {
@@ -518,13 +529,38 @@ class HomeAdapter(
             )
         }
         content.setOnTouchListener(pressTouchListener)
-        val icon = ImageView(ctx).apply {
+        val iconContainer = FrameLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 ctx.dp(Tokens.ICON_SIZE),
                 ctx.dp(Tokens.ICON_SIZE),
             )
+        }
+        val icon = ImageView(ctx).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
+        val dotDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UiTheme.DARK.accent)
+        }
+        val notifDot = View(ctx).apply {
+            visibility = View.GONE
+            background = dotDrawable
+            val dotPx = ctx.dp(7)
+            layoutParams = FrameLayout.LayoutParams(
+                dotPx,
+                dotPx,
+                Gravity.TOP or Gravity.END,
+            )
+        }
+        iconContainer.addView(icon)
+        iconContainer.addView(notifDot)
+
         val maxLabelWidth = (ctx.resources.displayMetrics.widthPixels -
             ctx.dp(
                 Tokens.LIST_INSET_START +
@@ -534,6 +570,16 @@ class HomeAdapter(
                     Tokens.LABEL_GAP +
                     Tokens.ROW_LABEL_END_PAD,
             )).coerceAtLeast(ctx.dp(80))
+        val textColumn = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = ctx.dp(Tokens.LABEL_GAP)
+            }
+        }
         val label = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, Tokens.LABEL_TEXT_SP)
             typeface = LauncherFonts.ui(ctx)
@@ -544,14 +590,29 @@ class HomeAdapter(
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val preview = TextView(ctx).apply {
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = LauncherFonts.ui(ctx)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = true
+            maxWidth = maxLabelWidth
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                marginStart = ctx.dp(Tokens.LABEL_GAP)
+                topMargin = ctx.dp(1)
             }
         }
-        content.addView(icon)
-        content.addView(label)
+        textColumn.addView(label)
+        textColumn.addView(preview)
+        content.addView(iconContainer)
+        content.addView(textColumn)
         wrapper.addView(content)
-        wrapper.tag = RowRefs(icon, label, content, contentRipple)
+        wrapper.tag = RowRefs(iconContainer, icon, notifDot, dotDrawable, textColumn, label, preview, content, contentRipple)
         return wrapper
     }
 
@@ -642,16 +703,39 @@ class HomeAdapter(
                 val refs = holder.refs
                 val ctx = refs.content.context
                 val cfg = layoutConfig()
+                val hideLabel = isHomeMode && item.isFavorite && hideFavoriteLabels()
+                val summary = if (isHomeMode && item.isFavorite) {
+                    notificationSummary(app.component.packageName)
+                } else {
+                    null
+                }
+                val showDot = summary != null && summary.count > 0
+                val previewText = summary?.previewText
+                val showPreview = isHomeMode && item.isFavorite && !hideLabel && !previewText.isNullOrBlank()
+
                 val iconPx = ctx.dp(cfg.iconSizeDp)
-                (refs.icon.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                (refs.iconContainer.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                     if (lp.width != iconPx || lp.height != iconPx) {
                         lp.width = iconPx
                         lp.height = iconPx
-                        refs.icon.layoutParams = lp
+                        refs.iconContainer.layoutParams = lp
                     }
                 }
+                if (showDot) {
+                    refs.notifDot.visibility = View.VISIBLE
+                    refs.dotDrawable.setColor(p.ui.accent)
+                    refs.dotDrawable.setStroke(
+                        maxOf(1, ctx.dp(1)),
+                        if (p.isDarkWallpaper) 0x66000000 else 0x55FFFFFF,
+                    )
+                } else {
+                    refs.notifDot.visibility = View.GONE
+                }
+
                 val baseRowH = ctx.dp(if (isHomeMode) cfg.rowHeightDp else Tokens.ROW_HEIGHT)
-                val targetRowH = maxOf(baseRowH, iconPx + ctx.dp(8))
+                val fontScale = ctx.resources.configuration.fontScale.coerceAtLeast(1f)
+                val minPreviewRowH = if (showPreview) ctx.dp((58f * fontScale).coerceAtLeast(60f)) else 0
+                val targetRowH = maxOf(baseRowH, iconPx + ctx.dp(8), minPreviewRowH)
                 if (holder.itemView.layoutParams.height != targetRowH) {
                     holder.itemView.layoutParams.height = targetRowH
                     holder.itemView.requestLayout()
@@ -676,6 +760,9 @@ class HomeAdapter(
                 if (refs.label.maxWidth != dynamicMaxLabelW) {
                     refs.label.maxWidth = dynamicMaxLabelW
                 }
+                if (refs.preview.maxWidth != dynamicMaxLabelW) {
+                    refs.preview.maxWidth = dynamicMaxLabelW
+                }
                 val targetGravity = (if (isHomeMode) cfg.appsAlign.horizontalGravity() else Gravity.START) or
                     Gravity.CENTER_VERTICAL
                 (refs.content.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
@@ -686,52 +773,69 @@ class HomeAdapter(
                 }
                 val rightAligned = isHomeMode && cfg.appsAlign == HomeAlign.END
                 val firstChild = refs.content.getChildAt(0)
-                if (rightAligned && firstChild === refs.icon) {
+                if (rightAligned && firstChild === refs.iconContainer) {
                     refs.content.removeAllViews()
-                    refs.content.addView(refs.label)
-                    refs.content.addView(refs.icon)
-                } else if (!rightAligned && firstChild !== refs.icon) {
+                    refs.content.addView(refs.textColumn)
+                    refs.content.addView(refs.iconContainer)
+                } else if (!rightAligned && firstChild !== refs.iconContainer) {
                     refs.content.removeAllViews()
-                    refs.content.addView(refs.icon)
-                    refs.content.addView(refs.label)
+                    refs.content.addView(refs.iconContainer)
+                    refs.content.addView(refs.textColumn)
                 }
-                (refs.label.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                (refs.textColumn.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                     val startGap = if (rightAligned) 0 else ctx.dp(Tokens.LABEL_GAP)
                     val endGap = if (rightAligned) ctx.dp(Tokens.LABEL_GAP) else 0
                     if (lp.marginStart != startGap || lp.marginEnd != endGap) {
                         lp.marginStart = startGap
                         lp.marginEnd = endGap
-                        refs.label.layoutParams = lp
+                        refs.textColumn.layoutParams = lp
                     }
                 }
-                refs.label.gravity = if (rightAligned) Gravity.END else Gravity.START
+                val textGravity = if (rightAligned) Gravity.END else Gravity.START
+                refs.textColumn.gravity = textGravity
+                refs.label.gravity = textGravity
+                refs.preview.gravity = textGravity
 
-                val hideLabel = isHomeMode && item.isFavorite && hideFavoriteLabels()
+                val displayLabel = if (isHomeMode && item.isFavorite) favoriteLabel(app) else app.label
 
                 if (hideLabel) {
-                    refs.label.visibility = View.GONE
+                    refs.textColumn.visibility = View.GONE
+                    refs.preview.visibility = View.GONE
+                    refs.content.contentDescription = displayLabel
                     refs.content.setPadding(
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
                     )
                 } else if (rightAligned) {
-                    refs.label.visibility = View.VISIBLE
+                    refs.textColumn.visibility = View.VISIBLE
+                    refs.content.contentDescription = null
                     refs.content.setPadding(
                         ctx.dp(Tokens.ROW_LABEL_END_PAD), 0,
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
                     )
                 } else {
-                    refs.label.visibility = View.VISIBLE
+                    refs.textColumn.visibility = View.VISIBLE
+                    refs.content.contentDescription = null
                     refs.content.setPadding(
                         ctx.dp(Tokens.ROW_ICON_INSET), 0,
                         ctx.dp(Tokens.ROW_LABEL_END_PAD), 0,
                     )
                 }
 
-                refs.label.text = if (isHomeMode && item.isFavorite) favoriteLabel(app) else app.label
+                refs.label.text = displayLabel
                 refs.label.typeface = appTypeface()
                 refs.label.setTextColor(p.primary)
                 refs.label.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
+
+                if (showPreview) {
+                    refs.preview.visibility = View.VISIBLE
+                    refs.preview.text = previewText
+                    refs.preview.setTextColor(p.muted)
+                    refs.preview.setShadowLayer(p.shadowRadius, 0f, p.shadowDy, p.shadowColor)
+                } else {
+                    refs.preview.visibility = View.GONE
+                }
+
                 refs.icon.setImageDrawable(iconLoader.iconFor(app))
 
                 if (refs.rippleDark != p.isDarkWallpaper) {
@@ -779,8 +883,13 @@ class HomeAdapter(
     }
 
     private class RowRefs(
+        val iconContainer: FrameLayout,
         val icon: ImageView,
+        val notifDot: View,
+        val dotDrawable: GradientDrawable,
+        val textColumn: LinearLayout,
         val label: TextView,
+        val preview: TextView,
         val content: LinearLayout,
         val contentRipple: RippleDrawable,
         var rippleDark: Boolean? = null,

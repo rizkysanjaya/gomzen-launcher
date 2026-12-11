@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Full Auto Backup rules for Android API 26-30 preserving core launcher preferences.
+  - Used by: AndroidManifest.xml (android:fullBackupContent="@xml/backup_rules").
+  - Dependencies: LauncherPrefs SharedPreferences file ("niagara_core.xml").
+  - Public entries: @xml/backup_rules.
+  - Side effects: Includes sharedpref niagara_core.xml in Android Auto Backup.
+-->
+<full-backup-content>
+    <include domain="sharedpref" path="niagara_core.xml" />
+</full-backup-content>

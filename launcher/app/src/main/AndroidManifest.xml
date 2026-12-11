@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Header Doc:
-  - Purpose: Declares launcher permissions, HomeActivity HOME/LAUNCHER entry, and notification/accessibility services.
-  - Used by: Android system package manager, launcher HOME intent, MediaNotificationListener, LauncherAccessibilityService.
-  - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, res/values/themes.xml, res/xml/accessibility_gesture_service.xml.
+  - Purpose: Declares launcher permissions, adaptive icons, backup/data-extraction rules, HomeActivity HOME/LAUNCHER entry, and notification/accessibility services.
+  - Used by: Android system package manager, launcher HOME intent, Android Auto Backup, MediaNotificationListener, LauncherAccessibilityService.
+  - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, res/mipmap-anydpi-v26/ic_launcher*.xml, res/values/themes.xml, res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml, res/xml/accessibility_gesture_service.xml.
   - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService.
-  - Side effects: Requests system launcher/widget/wallpaper/location permissions and registers system-bound services.
+  - Side effects: Requests system launcher/widget/location/network permissions, enables SharedPreferences backup, and registers system-bound services.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -14,9 +14,7 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
-    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -28,8 +26,12 @@
 
     <application
         android:name=".LauncherApp"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Launcher">

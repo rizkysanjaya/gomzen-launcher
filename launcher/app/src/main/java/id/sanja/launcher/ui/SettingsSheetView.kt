@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, and drag-down dismissal.
+ * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, Search shortcut, API-gated lock toggle, and drag-down dismissal.
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
- * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); dispatches live/commit slider and preference/favorite/hidden/weather/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/favorite/hidden/weather/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -12,6 +12,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -64,6 +65,7 @@ class SettingsSheetView(
 
     interface Callbacks {
         fun onSetDefaultHome()
+        fun onOpenSearch() {}
         fun onChangeWallpaper()
         fun onOpenMoveWidget()
         fun onOpenClockStyle()
@@ -143,6 +145,8 @@ class SettingsSheetView(
         }
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, UiTheme.DARK, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         titleRow.addView(titleView)
         titleRow.addView(closeBtn)
@@ -203,6 +207,8 @@ class SettingsSheetView(
         titleRow.removeView(closeBtn)
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         titleRow.addView(closeBtn)
 
@@ -213,6 +219,11 @@ class SettingsSheetView(
         homeCard.addView(
             NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.HOME, context.getString(R.string.settings_default_home), ui, accented = true) {
                 callbacks.onSetDefaultHome()
+            },
+        )
+        homeCard.addView(
+            NiagaraChrome.buildActionRow(context, NiagaraIcons.Kind.SEARCH, context.getString(R.string.settings_search_apps), ui) {
+                callbacks.onOpenSearch()
             },
         )
         homeCard.addView(
@@ -331,14 +342,17 @@ class SettingsSheetView(
 
         // Gestures section card
         val gesturesCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_gestures_section))
-        gesturesCard.addView(
-            buildSwitchRow(
-                icon = NiagaraIcons.Kind.LOCK,
-                label = context.getString(R.string.settings_double_tap_lock),
-                checked = state.doubleTapToLock,
-                ui = ui,
-            ) { callbacks.onToggleDoubleTapLock(it) },
-        )
+        val supportsDoubleTapLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        if (supportsDoubleTapLock) {
+            gesturesCard.addView(
+                buildSwitchRow(
+                    icon = NiagaraIcons.Kind.LOCK,
+                    label = context.getString(R.string.settings_double_tap_lock),
+                    checked = state.doubleTapToLock,
+                    ui = ui,
+                ) { callbacks.onToggleDoubleTapLock(it) },
+            )
+        }
         gesturesCard.addView(
             buildSwitchRow(
                 icon = NiagaraIcons.Kind.SWIPE_DOWN,
@@ -347,7 +361,7 @@ class SettingsSheetView(
                 ui = ui,
             ) { callbacks.onToggleSwipeDownStatusBar(it) },
         )
-        if ((state.doubleTapToLock || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
+        if (((supportsDoubleTapLock && state.doubleTapToLock) || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
             gesturesCard.addView(
                 NiagaraChrome.buildActionRow(
                     context,
@@ -541,6 +555,7 @@ class SettingsSheetView(
         container.addView(header)
 
         slider = NiagaraSliderView(context).apply {
+            contentDescription = context.getString(R.string.settings_app_icon_size)
             applyTheme(ui)
             setRange(HomeLayoutConfig.MIN_ICON_SIZE_DP, HomeLayoutConfig.MAX_ICON_SIZE_DP, clamped)
             layoutParams = LinearLayout.LayoutParams(
@@ -594,6 +609,7 @@ class SettingsSheetView(
             },
         )
         val toggle = NiagaraSwitchView(context).apply {
+            contentDescription = label
             applyTheme(ui)
             setChecked(checked, animate = false)
             onCheckedChange = onChanged

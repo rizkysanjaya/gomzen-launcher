@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Niagara Home inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave, pull-down Status Bar & double-tap lock gestures, Search, AppPopup, AppPicker, WidgetPicker, tracked Weather/Rename/SpaceGrid dialogs, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, AppPicker, WidgetPicker, tracked Weather/Rename/SpaceGrid/Confirm dialogs, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
+ * - Dependencies: AppRepository, IconLoader, LauncherPrefs, NotificationBadgeStore, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, WidgetResizeBarView, StyleFontSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme.
  * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, releases widget picker executors on destroy, loads app popup shortcuts off the main thread on Dispatchers.IO, avoids redundant workspace pager/settings rebuilds, persists slider layouts on drag completion, tracks and dismisses modal Dialogs across HOME/destroy, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, and AppWidgetHost listening, collects notification badge summaries to live-refresh Home favorites, releases widget picker executors on destroy, loads app popup shortcuts off the main thread on Dispatchers.IO, avoids redundant workspace pager/settings rebuilds, persists slider layouts on drag completion, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, and live-reacts to Light/Dark uiMode changes across Home and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -51,6 +51,7 @@ import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.LauncherPrefs
+import id.sanja.launcher.data.NotificationBadgeStore
 import id.sanja.launcher.data.defaultFavoriteKeys
 import id.sanja.launcher.data.resolveFavoriteLabel
 import id.sanja.launcher.gesture.LauncherAccessibilityService
@@ -95,6 +96,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private val prefs: LauncherPrefs by inject()
     private val weatherRepository: WeatherRepository by inject()
     private val mediaRepository: MediaRepository by inject()
+    private val notificationBadgeStore: NotificationBadgeStore by inject()
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var backgroundTint: View
@@ -241,6 +243,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             onCustomWidgetLongClick = ::openCustomWidgetMenu,
             onAppClick = ::launchApp,
             onAppLongClick = { app, _ -> openAppPopup(app) },
+            notificationSummary = { pkg -> notificationBadgeStore.summaryFor(pkg) },
         )
         list.layoutManager = layoutManager
         list.adapter = homeAdapter
@@ -296,6 +299,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                         } else if (nowVisible) {
                             homeAdapter.refreshMedia()
                         }
+                    }
+                }
+                launch {
+                    notificationBadgeStore.summaries.collect {
+                        homeAdapter.refreshFavorites()
                     }
                 }
             }
@@ -560,7 +568,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 override fun onSpaceConfigureGridSize(spaceId: String) =
                     openSpaceGridDialog(spaceId)
                 override fun onRemoveSpace(spaceId: String) =
-                    removeSpace(spaceId)
+                    confirmRemoveSpace(spaceId, refreshOverview = false)
                 override fun onSpaceItemMoveResize(spaceId: String, item: SpaceItem) {
                     spaceViews[spaceId]?.enterEditMode(item.id)
                 }
@@ -839,7 +847,12 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             showMediaPlayer = showMedia,
             customWidgets = validWidgets,
         )
-        val (directoryRows, entries) = buildAllAppsRows(allApps, hiddenKeys, favKeySet)
+        val (directoryRows, entries) = buildAllAppsRows(
+            apps = allApps,
+            hiddenKeys = hiddenKeys,
+            favoriteKeys = favKeySet,
+            excludePackage = packageName,
+        )
         allAppsRows = directoryRows
         waveEntries = entries
         wave.submit(entries)
@@ -1239,8 +1252,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onRemoveSpace(spaceId: String) {
-            removeSpace(spaceId)
-            refreshOverviewIfOpen(focusKey = HOME_PAGE_KEY)
+            confirmRemoveSpace(spaceId, refreshOverview = true)
         }
 
         override fun onOpenMoveWidget() = openMoveWidget()
@@ -1723,6 +1735,28 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         refreshOverviewIfOpen(focusKey = page.id)
     }
 
+    private fun confirmRemoveSpace(spaceId: String, refreshOverview: Boolean) {
+        if (isFinishing || isDestroyed) return
+        trackDialog(
+            ConfirmDialog.show(
+                context = this,
+                title = getString(R.string.confirm_remove_space_title),
+                message = getString(R.string.confirm_remove_space_message),
+                confirmLabel = getString(R.string.confirm_remove_space_action),
+                cancelLabel = getString(R.string.action_cancel),
+                danger = true,
+                palette = wallpaperTheme.palette,
+                onConfirm = {
+                    removeSpace(spaceId)
+                    if (refreshOverview) {
+                        refreshOverviewIfOpen(focusKey = HOME_PAGE_KEY)
+                    }
+                },
+                onDismiss = ::untrackDialog,
+            ),
+        )
+    }
+
     private fun removeSpace(spaceId: String) {
         val page = prefs.spacePages().firstOrNull { it.id == spaceId }
         page?.items?.filterIsInstance<SpaceItem.Widget>()?.forEach {
@@ -1904,8 +1938,20 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openAccessibilitySettingsWithHint() {
-        Toast.makeText(this, R.string.gesture_accessibility_required, Toast.LENGTH_SHORT).show()
-        openAccessibilitySettings()
+        if (isFinishing || isDestroyed) return
+        trackDialog(
+            ConfirmDialog.show(
+                context = this,
+                title = getString(R.string.a11y_disclosure_title),
+                message = getString(R.string.a11y_disclosure_message),
+                confirmLabel = getString(R.string.a11y_disclosure_continue),
+                cancelLabel = getString(R.string.action_cancel),
+                danger = false,
+                palette = wallpaperTheme.palette,
+                onConfirm = ::openAccessibilitySettings,
+                onDismiss = ::untrackDialog,
+            ),
+        )
     }
 
     private fun openAccessibilitySettings() {
@@ -1922,6 +1968,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             runCatching {
                 startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+        }
+
+        override fun onOpenSearch() {
+            settingsSheet.dismiss()
+            openSearch()
         }
 
         override fun onChangeWallpaper() {
@@ -2031,7 +2082,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onOpenAccessibilitySettings() {
-            openAccessibilitySettings()
+            openAccessibilitySettingsWithHint()
         }
 
         override fun onToggleFavorite(app: AppRepository.InstalledApp) {
@@ -2052,30 +2103,47 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onResetDefaults() {
-            prefs.customWidgets().forEach { widgetHostManager.deleteAppWidgetId(it.appWidgetId) }
-            prefs.spacePages().forEach { page ->
-                page.items.filterIsInstance<SpaceItem.Widget>().forEach {
-                    widgetHostManager.deleteAppWidgetId(it.appWidgetId)
-                }
-            }
-            spaceViews.clear()
-            prefs.reset(defaultFavoriteKeys(allApps, packageName))
-            homeLayoutCache = HomeLayoutConfig()
-            applyListPadding()
-            refreshTypography()
-            refreshAppIconSizes()
-            weatherRepository.clearCache()
-            if (prefs.showWeather()) weatherRepository.refreshIfStale()
-            if (prefs.showMediaPlayer()) mediaRepository.start()
-            rebuildLists()
-            rebuildWorkspacePages()
-            searchOverlay.updateApps(allApps, customLabelsCache)
-            refreshSettingsSheet()
+            if (isFinishing || isDestroyed) return
+            trackDialog(
+                ConfirmDialog.show(
+                    context = this@HomeActivity,
+                    title = getString(R.string.confirm_reset_title),
+                    message = getString(R.string.confirm_reset_message),
+                    confirmLabel = getString(R.string.confirm_reset_action),
+                    cancelLabel = getString(R.string.action_cancel),
+                    danger = true,
+                    palette = wallpaperTheme.palette,
+                    onConfirm = ::performResetDefaults,
+                    onDismiss = ::untrackDialog,
+                ),
+            )
         }
 
         override fun onDismissed() {
             settingsSheet.removeCallbacks(pendingSettingsRefresh)
         }
+    }
+
+    private fun performResetDefaults() {
+        prefs.customWidgets().forEach { widgetHostManager.deleteAppWidgetId(it.appWidgetId) }
+        prefs.spacePages().forEach { page ->
+            page.items.filterIsInstance<SpaceItem.Widget>().forEach {
+                widgetHostManager.deleteAppWidgetId(it.appWidgetId)
+            }
+        }
+        spaceViews.clear()
+        prefs.reset(defaultFavoriteKeys(allApps, packageName))
+        homeLayoutCache = HomeLayoutConfig()
+        applyListPadding()
+        refreshTypography()
+        refreshAppIconSizes()
+        weatherRepository.clearCache()
+        if (prefs.showWeather()) weatherRepository.refreshIfStale()
+        if (prefs.showMediaPlayer()) mediaRepository.start()
+        rebuildLists()
+        rebuildWorkspacePages()
+        searchOverlay.updateApps(allApps, customLabelsCache)
+        refreshSettingsSheet()
     }
 
     private fun refreshTypography() {

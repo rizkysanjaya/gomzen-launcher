@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Adaptive launcher icon background vector (108dp canvas) in deep slate (#151924) with subtle accent glow.
+  - Used by: mipmap-anydpi-v26/ic_launcher.xml, mipmap-anydpi-v26/ic_launcher_round.xml.
+  - Dependencies: Android VectorDrawable framework.
+  - Public entries: @drawable/ic_launcher_background.
+  - Side effects: None (static drawable resource).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Base deep slate fill -->
+    <path
+        android:fillColor="#151924"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Subtle outer ambient glow -->
+    <path
+        android:fillColor="#146EA8FE"
+        android:pathData="M54,10 a44,44 0 1,0 0,88 a44,44 0 1,0 0,-88 z" />
+
+    <!-- Subtle inner top-center accent glow -->
+    <path
+        android:fillColor="#1F6EA8FE"
+        android:pathData="M54,22 a28,28 0 1,0 0,56 a28,28 0 1,0 0,-56 z" />
+</vector>

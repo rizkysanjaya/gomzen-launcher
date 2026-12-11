@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather, media player, gestures, move-widget and icon size customization, pull confirmation badges, search, app popup actions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Purpose: Core UI strings for home, clock/weather, media player, gestures, confirmation/disclosure dialogs, move-widget and icon size customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, StyleFontSheetView, AppPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header.
 - Side effects: None.
 -->
 <resources>
@@ -170,4 +170,18 @@ Header Doc:
     <string name="overview_remove_space_desc">Remove space</string>
     <string name="overview_home_badge_desc">Main home screen</string>
     <string name="overview_card_desc_fmt">Page card: %1$s</string>
+
+    <string name="confirm_reset_title">Reset launcher?</string>
+    <string name="confirm_reset_message">This clears favorites, custom labels, spaces, widgets, and layout preferences back to defaults.</string>
+    <string name="confirm_reset_action">Reset</string>
+    <string name="confirm_remove_space_title">Remove space?</string>
+    <string name="confirm_remove_space_message">Remove this space page and its placed icons and widgets?</string>
+    <string name="confirm_remove_space_action">Remove</string>
+    <string name="a11y_disclosure_title">Enable gesture service</string>
+    <string name="a11y_disclosure_message">Launcher Gestures uses Android\'s Accessibility Service solely to lock the screen on double-tap and open the notification shade on swipe-down. It never reads, collects, or shares any screen content.</string>
+    <string name="a11y_disclosure_continue">Open settings</string>
+    <string name="action_close_desc">Close</string>
+    <string name="action_clear_search_desc">Clear search</string>
+    <string name="alphabet_wave_desc">Alphabet index — tap to browse all apps</string>
+    <string name="settings_search_apps">Search apps</string>
 </resources>

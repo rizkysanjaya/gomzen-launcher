@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
- * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/testDebugUnitTest/lintDebug tasks.
- * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, release R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/assembleRelease/testDebugUnitTest/lintDebug tasks.
+ * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
  * - Public entries: android{}, kotlin{}, dependencies{}, configurations.all resolutionStrategy.
- * - Side effects: Pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
+ * - Side effects: Enables R8 minification and resource shrinking for release builds; pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
  */
 plugins {
     id("com.android.application")
@@ -25,7 +25,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

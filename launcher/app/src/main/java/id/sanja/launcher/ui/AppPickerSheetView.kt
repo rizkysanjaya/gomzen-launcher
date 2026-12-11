@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Bottom-sheet searchable app picker used when adding an app icon onto a Space page, with dismiss-safe click guards.
+ * - Purpose: Bottom-sheet searchable app picker used when adding an app icon onto a Space page, with dismiss-safe click guards and TalkBack control labels.
  * - Used by: HomeActivity.
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPickerSheetView (Callbacks, isOpen, updateInsets, open, dismiss, applyLiveTheme, applyAppTypeface).
- * - Side effects: Filters installed apps and toggles soft keyboard; supports drag-down handle dismissal.
+ * - Side effects: Filters installed apps, exposes close/clear accessibility descriptions, and toggles soft keyboard; supports drag-down handle dismissal.
  */
 package id.sanja.launcher.ui
 
@@ -113,6 +113,8 @@ class AppPickerSheetView(
         }
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         headerRow.addView(titleView)
         headerRow.addView(closeBtn)
@@ -161,6 +163,7 @@ class AppPickerSheetView(
             visibility = View.GONE
             isClickable = true
             isFocusable = true
+            contentDescription = context.getString(R.string.action_clear_search_desc)
             layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32))
             addView(
                 ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER },
@@ -250,6 +253,8 @@ class AppPickerSheetView(
         headerRow.removeView(closeBtn)
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         headerRow.addView(closeBtn)
 

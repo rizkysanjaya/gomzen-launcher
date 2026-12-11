@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Application entry point registering Koin DI singletons for launcher data, icons, weather, media, and preferences with idempotent startup guard for tests.
+ * - Purpose: Application entry point registering Koin DI singletons for launcher data, icons, weather, media, notification badges, and preferences with idempotent startup guard for tests.
  * - Used by: AndroidManifest (.LauncherApp), HomeActivity (KoinComponent), MediaNotificationListener (GlobalContext).
- * - Dependencies: org.koin.android, org.koin.core.context.GlobalContext, AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository.
+ * - Dependencies: org.koin.android, org.koin.core.context.GlobalContext, AppRepository, IconLoader, LauncherPrefs, WeatherRepository, MediaRepository, NotificationBadgeStore.
  * - Public entries: appModule, LauncherApp.
  * - Side effects: Starts global Koin container on application startup if not already initialized.
  */
@@ -12,6 +12,7 @@ import android.app.Application
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.LauncherPrefs
+import id.sanja.launcher.data.NotificationBadgeStore
 import id.sanja.launcher.media.MediaRepository
 import id.sanja.launcher.weather.WeatherRepository
 import org.koin.android.ext.koin.androidContext
@@ -29,6 +30,7 @@ val appModule = module {
     single { LauncherPrefs(androidContext()) }
     single { WeatherRepository(androidContext(), get()) }
     single { MediaRepository(androidContext()) }
+    single { NotificationBadgeStore() }
 }
 
 class LauncherApp : Application() {

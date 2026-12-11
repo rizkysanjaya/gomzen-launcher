@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, bounded LRU async widget preview rendering, and lifecycle-safe executor cleanup.
+ * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, bounded LRU async widget preview rendering, TalkBack control labels, and lifecycle-safe executor cleanup.
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
  * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: WidgetPickerSheetView (Callbacks, isOpen, updateInsets, open, dismiss, applyLiveTheme, release).
- * - Side effects: Queries installed widget providers and renders preview bitmaps into a bounded 8 MB LruCache on lazily managed daemon executors; shuts down executors and evicts cache on detach/release; toggles soft keyboard.
+ * - Side effects: Queries installed widget providers and renders preview bitmaps into a bounded 8 MB LruCache on lazily managed daemon executors; shuts down executors and evicts cache on detach/release; exposes close/clear accessibility descriptions; toggles soft keyboard.
  */
 package id.sanja.launcher.ui
 
@@ -147,6 +147,8 @@ class WidgetPickerSheetView(
         }
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         headerRow.addView(titleView)
         headerRow.addView(closeBtn)
@@ -198,6 +200,7 @@ class WidgetPickerSheetView(
             visibility = View.GONE
             isClickable = true
             isFocusable = true
+            contentDescription = context.getString(R.string.action_clear_search_desc)
             layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32))
             addView(
                 ImageView(context).apply {
@@ -372,6 +375,8 @@ class WidgetPickerSheetView(
         headerRow.removeView(closeBtn)
         closeBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.CLOSE, ui, 34, 16) {
             dismiss()
+        }.apply {
+            contentDescription = context.getString(R.string.action_close_desc)
         }
         headerRow.addView(closeBtn)
 

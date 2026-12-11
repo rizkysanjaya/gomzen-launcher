@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Single-color monochrome adaptive launcher icon vector (108dp canvas, 66dp safe zone) for Android 13+ Material You themed icons.
+  - Used by: mipmap-anydpi-v26/ic_launcher.xml, mipmap-anydpi-v26/ic_launcher_round.xml.
+  - Dependencies: Android VectorDrawable framework.
+  - Public entries: @drawable/ic_launcher_monochrome.
+  - Side effects: None (static drawable resource).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,43 C39,35 49,35 57,43 C63,49 70,49 77,43 M31,56 C39,48 49,48 57,56 C63,62 70,62 77,56 M38,69 C45,63 53,63 60,69 C64,72 68,72 72,69"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="6" />
+</vector>

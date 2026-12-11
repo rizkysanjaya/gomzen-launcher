@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps (sorting '#' after 'Z').
+ * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps (sorting '#' after 'Z', with optional self-package exclusion).
  * - Used by: HomeActivity, HomeAdapter, AlphabetWaveView.
  * - Dependencies: AppRepository.InstalledApp, CustomWidgetItem, sectionOf(), sectionSortKey(), foldForSearch().
  * - Public entries: SurfaceMode, ListRow (TopPadding, ClockHeader, MediaPlayer, CustomWidget, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
@@ -97,16 +97,20 @@ fun buildHomeRows(
 }
 
 /**
- * Full alphabetical app directory with hidden apps excluded, plus matching AlphabetWave entries:
+ * Full alphabetical app directory with hidden apps and optional excluded package omitted, plus matching AlphabetWave entries:
  *   [HOME (★), section letters A..Z/#, SEARCH (🔍)]
  */
 fun buildAllAppsRows(
     apps: List<AppRepository.InstalledApp>,
     hiddenKeys: Set<String>,
     favoriteKeys: Set<String>,
+    excludePackage: String? = null,
 ): Pair<List<ListRow>, List<WaveEntry>> {
     val visible = apps
-        .filter { it.key !in hiddenKeys }
+        .filter { app ->
+            app.key !in hiddenKeys &&
+                (excludePackage == null || app.component.packageName != excludePackage)
+        }
         .sortedWith(
             compareBy(
                 { sectionSortKey(sectionOf(it.label)) },
