@@ -1,4 +1,12 @@
-# HANDOVER — Niagara Launcher clone
+<!--
+Header Doc:
+- Purpose: Project architecture and environment handover guide for Gomzen Launcher (`com.gomzen.launcher`).
+- Used by: Engineers and AI agents onboarding onto the Gomzen Launcher repository.
+- Dependencies: `launcher/`, `ANALYSIS.md`, `BUILD-PLAN.md`, `PERSONALIZATION.md`.
+- Public entries: Architecture map, toolchain setup, build/emulator loop, key design decisions.
+- Side effects: None (documentation only).
+-->
+# HANDOVER — Gomzen Launcher
 
 Everything another agent (or you) needs to pick this up. Written 2026-12-08.
 
@@ -6,7 +14,7 @@ Everything another agent (or you) needs to pick this up. Written 2026-12-08.
 
 ## 1. What this project is
 
-An Android launcher, package `id.sanja.launcher`, built as a **1:1 reproduction of
+An Android launcher, package `com.gomzen.launcher`, built as a **1:1 reproduction of
 Niagara Launcher 1.16.40** (`bitpit.launcher`). Once parity is close enough, we
 start customizing: flexible per-slot placement, own fonts, own icons.
 
@@ -46,7 +54,7 @@ where `<x>` is found by `grep -A2 "layout/home_tile_default$" niagara-resources.
 `launcher/` — Gradle 8.14.8 / AGP 8.13.2 / Kotlin 2.3.21 / compileSdk 36 / minSdk 26.
 
 ```
-app/src/main/java/id/sanja/launcher/
+app/src/main/java/com/gomzen/launcher/
   LauncherApp.kt          Koin DI module (AppRepository, IconLoader, LayoutStore, LauncherPrefs)
   model/Slot.kt           Slot model: span, align, extent, insets, z, section binding
   model/HomeItem.kt       Slot -> flat rows + SectionMark list
@@ -189,7 +197,7 @@ Loop that works today:
 bash build-helper.sh       # kills emulator, builds, ~1 min
 emulator -avd launcher_api36 -gpu host -no-snapshot -no-boot-anim   # ~2 min boot
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n id.sanja.launcher/.ui.HomeActivity
+adb shell am start -n com.gomzen.launcher/.ui.HomeActivity
 ```
 Closing Brave (2.3 GB) would let both run at once — then it's a ~20 s loop.
 

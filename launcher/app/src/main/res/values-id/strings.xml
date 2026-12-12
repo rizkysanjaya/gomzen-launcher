@@ -8,12 +8,12 @@ Header Doc:
 - Side effects: None.
 -->
 <resources>
-    <string name="app_name">Launcher</string>
+    <string name="app_name">Gomzen Launcher</string>
     <string name="search_apps_hint">Cari aplikasi</string>
     <string name="search_empty">Tidak ada aplikasi yang cocok</string>
     <string name="recently_installed">Baru dipasang</string>
     <string name="search_clear_desc">Hapus pencarian</string>
-    <string name="search_menu_desc">Pengaturan launcher</string>
+    <string name="search_menu_desc">Pengaturan Gomzen Launcher</string>
 
     <string name="action_add_favorite">Tambahkan ke favorit</string>
     <string name="action_remove_favorite">Hapus dari favorit</string>
@@ -32,7 +32,7 @@ Header Doc:
     <string name="action_cancel">Batal</string>
     <string name="action_reset">Atur ulang</string>
 
-    <string name="settings_title">Pengaturan launcher</string>
+    <string name="settings_title">Pengaturan Gomzen</string>
     <string name="settings_default_home">Jadikan aplikasi beranda bawaan</string>
     <string name="settings_move_widget">Pindahkan widget</string>
     <string name="settings_hide_fav_labels">Sembunyikan nama aplikasi favorit</string>
@@ -71,9 +71,9 @@ Header Doc:
     <string name="settings_double_tap_lock">Ketuk dua kali area kosong untuk mengunci</string>
     <string name="settings_swipe_down_status_bar">Geser ke bawah untuk membuka bilah status</string>
     <string name="settings_enable_accessibility">Aktifkan layanan aksesibilitas untuk gestur</string>
-    <string name="accessibility_service_label">Gestur Launcher</string>
+    <string name="accessibility_service_label">Gestur Gomzen Launcher</string>
     <string name="accessibility_service_desc">Memungkinkan ketuk dua kali untuk mengunci layar dan geser ke bawah untuk membuka panel notifikasi. Tidak membaca konten layar.</string>
-    <string name="gesture_accessibility_required">Aktifkan Gestur Launcher di pengaturan Aksesibilitas</string>
+    <string name="gesture_accessibility_required">Aktifkan Gestur Gomzen Launcher di pengaturan Aksesibilitas</string>
     <string name="pull_status_bar_desc">Tarik ke bawah untuk bilah status</string>
     <string name="pull_status_bar_armed_desc">Lepaskan untuk membuka bilah status</string>
     <string name="widget_menu_title">Tata letak beranda</string>
@@ -203,14 +203,14 @@ Header Doc:
     <string name="overview_home_badge_desc">Layar beranda utama</string>
     <string name="overview_card_desc_fmt">Kartu halaman: %1$s</string>
 
-    <string name="confirm_reset_title">Atur ulang launcher?</string>
+    <string name="confirm_reset_title">Atur ulang Gomzen Launcher?</string>
     <string name="confirm_reset_message">Tindakan ini menghapus favorit, nama kustom, ruang, widget, dan preferensi tata letak kembali ke bawaan.</string>
     <string name="confirm_reset_action">Atur ulang</string>
     <string name="confirm_remove_space_title">Hapus ruang?</string>
     <string name="confirm_remove_space_message">Hapus halaman ruang ini beserta ikon dan widget di dalamnya?</string>
     <string name="confirm_remove_space_action">Hapus</string>
     <string name="a11y_disclosure_title">Aktifkan layanan gestur</string>
-    <string name="a11y_disclosure_message">Gestur Launcher menggunakan Layanan Aksesibilitas Android hanya untuk mengunci layar saat ketuk dua kali dan membuka panel notifikasi saat geser ke bawah. Layanan ini tidak pernah membaca, mengumpulkan, atau membagikan konten layar apa pun.</string>
+    <string name="a11y_disclosure_message">Gestur Gomzen Launcher menggunakan Layanan Aksesibilitas Android hanya untuk mengunci layar saat ketuk dua kali dan membuka panel notifikasi saat geser ke bawah. Layanan ini tidak pernah membaca, mengumpulkan, atau membagikan konten layar apa pun.</string>
     <string name="a11y_disclosure_continue">Buka pengaturan</string>
     <string name="action_close_desc">Tutup</string>
     <string name="action_clear_search_desc">Hapus pencarian</string>
@@ -229,7 +229,7 @@ Header Doc:
     <string name="onboarding_next">Lanjut</string>
     <string name="onboarding_back">Kembali</string>
     <string name="onboarding_finish">Mulai</string>
-    <string name="onboarding_welcome_title">Selamat datang di Launcher</string>
+    <string name="onboarding_welcome_title">Selamat datang di Gomzen Launcher</string>
     <string name="onboarding_welcome_body">Layar beranda yang tenang dan nyaman dipakai satu tangan, berfokus pada favorit, ruang kustom, dan tipografi pilihan Anda.</string>
     <string name="onboarding_set_default_btn">Jadikan aplikasi beranda bawaan</string>
     <string name="onboarding_favorites_title">Pilih aplikasi favorit</string>
@@ -261,7 +261,7 @@ Header Doc:
     <string name="update_action_later">Nanti</string>
     <string name="update_downloading_pct_fmt">Mengunduh… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_bytes_fmt">Mengunduh… %1$s</string>
-    <string name="update_permission_needed">Izinkan Launcher memasang pembaruan di setelan Android, lalu ketuk Pasang sekarang.</string>
+    <string name="update_permission_needed">Izinkan Gomzen Launcher memasang pembaruan di setelan Android, lalu ketuk Pasang sekarang.</string>
     <string name="update_action_allow_install">Izinkan pemasangan</string>
     <string name="update_download_failed">Pengunduhan gagal. Periksa koneksi Anda dan coba lagi.</string>
     <string name="update_check_failed">Tidak dapat memeriksa pembaruan. Periksa koneksi internet Anda.</string>

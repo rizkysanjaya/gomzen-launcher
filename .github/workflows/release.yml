@@ -1,9 +1,9 @@
 # Header Doc:
-# - Purpose: GitHub Actions workflow to test, lint, build, and publish dual signed release APKs (full and lite editions) to GitHub Releases on version tags or manual dispatch.
+# - Purpose: GitHub Actions workflow to test, lint, build, and publish dual signed Gomzen Launcher release APKs (gomzen-launcher-<version>-full.apk and gomzen-launcher-<version>-lite.apk) to GitHub Releases on version tags or manual dispatch.
 # - Used by: GitHub Actions on tag pushes (`v*`) or manual `workflow_dispatch`.
 # - Dependencies: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4 (Gradle 8.14.8), softprops/action-gh-release@v2, Android SDK 36, optional GitHub Actions signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
 # - Public entries: Job `release-apk` (testFullDebugUnitTest, testLiteDebugUnitTest, lintFullDebug, lintLiteDebug, assembleFullRelease, assembleLiteRelease, dual-APK GitHub Release upload).
-# - Side effects: Creates/updates a GitHub Release on `rizkysanjaya/gomzen-launcher` with both `full` and `lite` release APKs attached and edition notes in the release body.
+# - Side effects: Creates/updates a GitHub Release on `rizkysanjaya/gomzen-launcher` with both `gomzen-launcher-<version>-full.apk` and `gomzen-launcher-<version>-lite.apk` attached and edition notes in the release body.
 
 name: Release APK
 
@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v0.3-beta)'
+        description: 'Release tag name (e.g. v0.5-beta)'
         required: true
-        default: 'v0.3-beta'
+        default: 'v0.5-beta'
 
 permissions:
   contents: write
@@ -78,8 +78,8 @@ jobs:
             VERSION_NAME="$TAG_NAME"
           fi
           SAFE_VER="$(echo "$VERSION_NAME" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9._-')"
-          APK_FULL="launcher-${SAFE_VER}-full.apk"
-          APK_LITE="launcher-${SAFE_VER}-lite.apk"
+          APK_FULL="gomzen-launcher-${SAFE_VER}-full.apk"
+          APK_LITE="gomzen-launcher-${SAFE_VER}-lite.apk"
           cp launcher/app/build/outputs/apk/full/release/app-full-release.apk "$APK_FULL"
           cp launcher/app/build/outputs/apk/lite/release/app-lite-release.apk "$APK_LITE"
           IS_PRERELEASE="false"

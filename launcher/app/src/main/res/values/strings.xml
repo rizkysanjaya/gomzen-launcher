@@ -8,12 +8,12 @@ Header Doc:
 - Side effects: None.
 -->
 <resources>
-    <string name="app_name">Launcher</string>
+    <string name="app_name">Gomzen Launcher</string>
     <string name="search_apps_hint">Search apps</string>
     <string name="search_empty">No matching apps</string>
     <string name="recently_installed">Recently installed</string>
     <string name="search_clear_desc">Clear search</string>
-    <string name="search_menu_desc">Launcher settings</string>
+    <string name="search_menu_desc">Gomzen Launcher settings</string>
 
     <string name="action_add_favorite">Add to favorites</string>
     <string name="action_remove_favorite">Remove from favorites</string>
@@ -32,7 +32,7 @@ Header Doc:
     <string name="action_cancel">Cancel</string>
     <string name="action_reset">Reset</string>
 
-    <string name="settings_title">Launcher settings</string>
+    <string name="settings_title">Gomzen settings</string>
     <string name="settings_default_home">Set as default home app</string>
     <string name="settings_move_widget">Move widget</string>
     <string name="settings_hide_fav_labels">Hide favorite app names</string>
@@ -71,9 +71,9 @@ Header Doc:
     <string name="settings_double_tap_lock">Double-tap empty space to lock</string>
     <string name="settings_swipe_down_status_bar">Swipe down to open status bar</string>
     <string name="settings_enable_accessibility">Enable accessibility service for gestures</string>
-    <string name="accessibility_service_label">Launcher Gestures</string>
+    <string name="accessibility_service_label">Gomzen Launcher Gestures</string>
     <string name="accessibility_service_desc">Allows double-tap to lock the screen and swipe down to open the notification shade. Reads no screen content.</string>
-    <string name="gesture_accessibility_required">Enable Launcher Gestures in Accessibility settings</string>
+    <string name="gesture_accessibility_required">Enable Gomzen Launcher Gestures in Accessibility settings</string>
     <string name="pull_status_bar_desc">Pull down for status bar</string>
     <string name="pull_status_bar_armed_desc">Release to open status bar</string>
     <string name="widget_menu_title">Home layout</string>
@@ -203,14 +203,14 @@ Header Doc:
     <string name="overview_home_badge_desc">Main home screen</string>
     <string name="overview_card_desc_fmt">Page card: %1$s</string>
 
-    <string name="confirm_reset_title">Reset launcher?</string>
+    <string name="confirm_reset_title">Reset Gomzen Launcher?</string>
     <string name="confirm_reset_message">This clears favorites, custom labels, spaces, widgets, and layout preferences back to defaults.</string>
     <string name="confirm_reset_action">Reset</string>
     <string name="confirm_remove_space_title">Remove space?</string>
     <string name="confirm_remove_space_message">Remove this space page and its placed icons and widgets?</string>
     <string name="confirm_remove_space_action">Remove</string>
     <string name="a11y_disclosure_title">Enable gesture service</string>
-    <string name="a11y_disclosure_message">Launcher Gestures uses Android\'s Accessibility Service solely to lock the screen on double-tap and open the notification shade on swipe-down. It never reads, collects, or shares any screen content.</string>
+    <string name="a11y_disclosure_message">Gomzen Launcher Gestures uses Android\'s Accessibility Service solely to lock the screen on double-tap and open the notification shade on swipe-down. It never reads, collects, or shares any screen content.</string>
     <string name="a11y_disclosure_continue">Open settings</string>
     <string name="action_close_desc">Close</string>
     <string name="action_clear_search_desc">Clear search</string>
@@ -229,7 +229,7 @@ Header Doc:
     <string name="onboarding_next">Continue</string>
     <string name="onboarding_back">Back</string>
     <string name="onboarding_finish">Get started</string>
-    <string name="onboarding_welcome_title">Welcome to Launcher</string>
+    <string name="onboarding_welcome_title">Welcome to Gomzen Launcher</string>
     <string name="onboarding_welcome_body">A calm, one-handed home screen built around your favorites, customizable spaces, and custom typography.</string>
     <string name="onboarding_set_default_btn">Set as default home app</string>
     <string name="onboarding_favorites_title">Choose your favorites</string>
@@ -261,7 +261,7 @@ Header Doc:
     <string name="update_action_later">Later</string>
     <string name="update_downloading_pct_fmt">Downloading… %1$d%% (%2$s / %3$s)</string>
     <string name="update_downloading_bytes_fmt">Downloading… %1$s</string>
-    <string name="update_permission_needed">Allow Launcher to install updates in Android settings, then tap Install now.</string>
+    <string name="update_permission_needed">Allow Gomzen Launcher to install updates in Android settings, then tap Install now.</string>
     <string name="update_action_allow_install">Allow installs</string>
     <string name="update_download_failed">Download failed. Check your connection and try again.</string>
     <string name="update_check_failed">Could not check for updates. Check your internet connection.</string>

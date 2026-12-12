@@ -6,13 +6,13 @@
 # - Side effects: Preserves manifest-declared components and reflective DI/View constructors under R8 minification.
 
 # Launcher entry points and system-bound services
--keep class id.sanja.launcher.LauncherApp { *; }
--keep class id.sanja.launcher.ui.HomeActivity { *; }
--keep class id.sanja.launcher.gesture.LauncherAccessibilityService { *; }
--keep class id.sanja.launcher.media.MediaNotificationListener { *; }
+-keep class com.gomzen.launcher.LauncherApp { *; }
+-keep class com.gomzen.launcher.ui.HomeActivity { *; }
+-keep class com.gomzen.launcher.gesture.LauncherAccessibilityService { *; }
+-keep class com.gomzen.launcher.media.MediaNotificationListener { *; }
 
 # Keep custom View constructors inflated from XML
--keepclasseswithmembers class id.sanja.launcher.ui.** {
+-keepclasseswithmembers class com.gomzen.launcher.ui.** {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);

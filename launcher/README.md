@@ -1,4 +1,12 @@
-# launcher — working scaffold
+<!--
+Header Doc:
+- Purpose: Build, install, and architecture overview for the Gomzen Launcher Android project (`com.gomzen.launcher`).
+- Used by: Developers building or deploying Gomzen Launcher locally via Gradle or `./dev.sh`.
+- Dependencies: Gradle 8.14.8, Android SDK 36, JDK 17, `launcher/dev.sh`, `launcher/app/build.gradle.kts`.
+- Public entries: Build commands, `./dev.sh` usage, module overview, build constraints.
+- Side effects: None (documentation only).
+-->
+# Gomzen Launcher
 
 A real, compiling Android launcher skeleton built from the analysis in
 `../ANALYSIS.md` and the design decisions in `../PERSONALIZATION.md`.
@@ -7,7 +15,7 @@ Built and verified on this machine: Gradle 8.14.8 · AGP 8.13.2 · Kotlin 2.3.21
 compileSdk/targetSdk 36 · minSdk 26 · JDK 17.
 
 ```
-app-debug.apk   (4.4 MB, package id.sanja.launcher, HOME + LAUNCHER activity)
+app-debug.apk   (4.4 MB, package com.gomzen.launcher, HOME + LAUNCHER activity)
 ```
 
 ## Build it

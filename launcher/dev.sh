@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Header Doc:
-# - Purpose: Fast local development helper for id.sanja.launcher on Windows (git-bash) to launch the emulator, build/deploy the fullDebug APK, set default HOME, and capture screenshots.
+# - Purpose: Fast local development helper for Gomzen Launcher (com.gomzen.launcher) on Windows (git-bash) to launch the emulator, build/deploy the fullDebug APK, set default HOME, and capture screenshots.
 # - Used by: Local developers running ./dev.sh {emu|deploy|home|shot} from launcher/.
 # - Dependencies: Gradle 8.14.8 (assembleFullDebug), Android SDK adb/emulator, AVD launcher_api36, launcher/app/build.gradle.kts.
 # - Public entries: Subcommands emu, deploy (default), home, shot.
@@ -28,10 +28,10 @@ case "${1:-deploy}" in
     cd "$DIR"
     "$GRADLE" --no-daemon --console=plain assembleFullDebug
     "$ADB" install -r "$APK"
-    "$ADB" shell am start -n id.sanja.launcher/.ui.HomeActivity
+    "$ADB" shell am start -n com.gomzen.launcher/.ui.HomeActivity
     ;;
   home)
-    "$ADB" shell cmd package set-home-activity id.sanja.launcher/.ui.HomeActivity
+    "$ADB" shell cmd package set-home-activity com.gomzen.launcher/.ui.HomeActivity
     "$ADB" shell input keyevent KEYCODE_HOME
     ;;
   shot)
