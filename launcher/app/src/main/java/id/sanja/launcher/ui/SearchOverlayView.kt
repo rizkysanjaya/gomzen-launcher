@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara pull-down search overlay with theme-derived scrim, tonal capsule search bar, vector icons, ranked custom-label results, empty-search state, recent installs, fontScale-safe rows, and dismiss-safe interactions.
  * - Used by: HomeActivity.
- * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, UiTheme, ColorUtils, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml, searchApps(), recentApps().
+ * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, UiTheme, UiDimensions, ColorUtils, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml, searchApps(), recentApps().
  * - Public entries: SearchOverlayView (isOpen, applyTheme, applyAppTypeface, applyAppIconSizeDp, updateApps, updateInsets, open, close).
  * - Side effects: Shows/hides soft keyboard via InputMethodManager (cancelling pending IME posts on close/detach), defers query reset until exit finishes, guards IME Enter launch to non-blank queries, and dispatches app/settings callbacks.
  */
@@ -43,12 +43,6 @@ import id.sanja.launcher.data.searchApps
 import id.sanja.launcher.model.HomeLayoutConfig
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class SearchOverlayView(
     context: Context,

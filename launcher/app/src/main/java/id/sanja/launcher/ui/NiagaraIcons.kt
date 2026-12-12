@@ -1,7 +1,7 @@
 /*
  * Header Doc:
  * - Purpose: Vector Canvas icon drawables replacing all Unicode glyphs across launcher chrome.
- * - Used by: HomeAdapter, AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, SettingsSheetView, OnboardingSheetView, SearchOverlayView, dialogs, and overview.
+ * - Used by: HomeAdapter, AppPopupView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, SettingsSheetView, OnboardingSheetView, SearchOverlayView, WorkspaceOverviewView, and dialogs.
  * - Dependencies: android.graphics.*, android.graphics.drawable.Drawable.
  * - Public entries: NiagaraIcons.Kind, NiagaraIcons.create.
  * - Side effects: None (renders self-contained procedural vector paths on Canvas).
@@ -60,6 +60,10 @@ object NiagaraIcons {
         FOLDER,
         EXPORT,
         IMPORT,
+        LAYOUT,
+        SNAP_GRID,
+        FREEFORM,
+        GRID_SIZE,
     }
 
     fun create(kind: Kind, color: Int): Drawable = VectorDrawable(kind, color)
@@ -404,6 +408,33 @@ object NiagaraIcons {
                     path.lineTo(12f, 14.5f)
                     path.lineTo(16.2f, 10.3f)
                     canvas.drawPath(path, strokePaint)
+                }
+                Kind.LAYOUT -> {
+                    canvas.drawLine(5.28f, 6.72f, 18.72f, 6.72f, strokePaint)
+                    canvas.drawLine(5.28f, 12f, 18.72f, 12f, strokePaint)
+                    canvas.drawLine(5.28f, 17.28f, 18.72f, 17.28f, strokePaint)
+                    canvas.drawCircle(8.64f, 6.72f, 1.68f, fillPaint)
+                    canvas.drawCircle(15.36f, 12f, 1.68f, fillPaint)
+                    canvas.drawCircle(10.08f, 17.28f, 1.68f, fillPaint)
+                }
+                Kind.SNAP_GRID -> {
+                    rect.set(4.32f, 4.32f, 19.68f, 19.68f)
+                    canvas.drawRoundRect(rect, 1.92f, 1.92f, strokePaint)
+                    canvas.drawLine(12f, 4.32f, 12f, 19.68f, strokePaint)
+                    canvas.drawLine(4.32f, 12f, 19.68f, 12f, strokePaint)
+                }
+                Kind.FREEFORM -> {
+                    rect.set(4.32f, 4.8f, 14.4f, 14.4f)
+                    canvas.drawRoundRect(rect, 1.92f, 1.92f, strokePaint)
+                    rect.set(10.56f, 10.56f, 19.68f, 19.68f)
+                    canvas.drawRoundRect(rect, 1.92f, 1.92f, strokePaint)
+                }
+                Kind.GRID_SIZE -> {
+                    rect.set(4.8f, 4.8f, 19.2f, 19.2f)
+                    canvas.drawRoundRect(rect, 1.44f, 1.44f, strokePaint)
+                    canvas.drawLine(9.6f, 4.8f, 9.6f, 19.2f, strokePaint)
+                    canvas.drawLine(14.4f, 4.8f, 14.4f, 19.2f, strokePaint)
+                    canvas.drawLine(4.8f, 12f, 19.2f, 12f, strokePaint)
                 }
             }
 

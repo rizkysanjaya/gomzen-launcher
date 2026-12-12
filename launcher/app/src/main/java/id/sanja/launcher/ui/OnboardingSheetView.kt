@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Hand-crafted Light/Dark 3-step first-run Niagara onboarding sheet (Welcome + Set Default Home, Pick Favorites with live search and checkable rows, and Quick Gestures 3-card summary).
  * - Used by: HomeActivity (shown automatically once on truly fresh installs).
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraChrome, NiagaraIcons, NiagaraMotion, androidx.recyclerview.widget.*, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraChrome, NiagaraIcons, NiagaraMotion, androidx.recyclerview.widget.*, strings.xml.
  * - Public entries: OnboardingSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, applyLiveTheme, stepBackOrDismiss, dismiss).
  * - Side effects: Animates sheet entry/exit and step transitions, manages live search filtering and multi-select favorite state, toggles soft keyboard, triggers haptics, exposes TalkBack checkable semantics and descriptions, and dispatches default-home, completion, and skip callbacks.
  */
@@ -34,12 +34,6 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class OnboardingSheetView(
     context: Context,

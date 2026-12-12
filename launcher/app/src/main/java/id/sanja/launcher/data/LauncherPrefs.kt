@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Persists core Niagara preferences with synchronized in-memory caches and batched async writes (onboarding state, ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, icon style, custom widgets, and custom Space pages).
- * - Used by: LauncherApp (Koin), HomeActivity, IconLoader, SettingsSheetView, IconStyleSheetView, WeatherRepository, CalendarRepository, LauncherBackupCodec.
- * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, IconStyleConfig, CustomWidgetItem, SpacePageConfig, PopupFolder.
- * - Public entries: LauncherPrefs (ensureInitialized, onboardingCompleted, setOnboardingCompleted, favorites, setFavorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, setPopupFolders, folderApps, setFolderApps, hidden, setHidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, setCustomLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, iconStyle, setIconStyle, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, reset).
+ * - Purpose: Persists core Niagara preferences with synchronized in-memory caches, batched async writes, and seamless legacy app-key migration (onboarding state, ordered favorites, popup folders, custom labels, hidden apps, weather, calendar agenda, media, gestures, Home layout, icon style, custom widgets, and custom Space pages).
+ * - Used by: LauncherApp (Koin), HomeActivity, IconLoader, SettingsSheetView, IconStyleSheetView, WeatherRepository, CalendarRepository, LauncherBackupCodec, LauncherPrefsTest, AppKeyMigrationTest.
+ * - Dependencies: android.content.SharedPreferences, org.json.JSONArray, org.json.JSONObject, WeatherLocation, WeatherSnapshot, HomeLayoutConfig, IconStyleConfig, CustomWidgetItem, SpaceItem, SpacePageConfig, PopupFolder.
+ * - Public entries: LauncherPrefs (ensureInitialized, onboardingCompleted, setOnboardingCompleted, favorites, setFavorites, isFavorite, toggleFavorite, moveFavorite, popupFolders, setPopupFolders, folderApps, setFolderApps, hidden, setHidden, isHidden, toggleHidden, hideFavoriteLabels, customLabels, setCustomLabels, customLabel, setCustomLabel, setHideFavoriteLabels, clock24Hour, setClock24Hour, showWeather, setShowWeather, useFahrenheit, setUseFahrenheit, weatherLocation, setWeatherLocation, cachedWeather, setCachedWeather, showCalendarAgenda, setShowCalendarAgenda, showMediaPlayer, setShowMediaPlayer, doubleTapToLock, setDoubleTapToLock, swipeDownStatusBar, setSwipeDownStatusBar, clockFontId, setClockFontId, appFontId, setAppFontId, homeLayout, setHomeLayout, iconStyle, setIconStyle, customWidgets, setCustomWidgets, addCustomWidget, updateCustomWidgetHeight, moveCustomWidget, removeCustomWidget, spacePages, setSpacePages, addSpacePage, updateSpacePage, removeSpacePage, migrateLegacyAppKeys, reset).
  * - Side effects: Reads and asynchronously writes SharedPreferences ("niagara_core"); maintains synchronized in-memory caches for parsed preference models.
  */
 package id.sanja.launcher.data
@@ -13,6 +13,7 @@ import id.sanja.launcher.model.CustomWidgetItem
 import id.sanja.launcher.model.HomeLayoutConfig
 import id.sanja.launcher.model.IconStyleConfig
 import id.sanja.launcher.model.PopupFolder
+import id.sanja.launcher.model.SpaceItem
 import id.sanja.launcher.model.SpacePageConfig
 import id.sanja.launcher.model.SpaceSide
 import id.sanja.launcher.weather.WeatherLocation
@@ -470,6 +471,152 @@ class LauncherPrefs(context: Context) {
     fun removeSpacePage(spaceId: String) {
         synchronized(cacheLock) {
             saveSpacePagesLocked(spacePagesLocked().filterNot { it.id == spaceId })
+        }
+    }
+
+    /**
+     * Remaps persisted legacy app keys (UserHandle.hashCode-based) to stable serial-based keys
+     * across favorites, hidden apps, custom labels, popup folders, and Space page app icons.
+     * Only modified structures are written back; returns true if at least one key was migrated.
+     */
+    fun migrateLegacyAppKeys(legacyToNew: Map<String, String>): Boolean {
+        if (legacyToNew.isEmpty()) return false
+        val mapping = LinkedHashMap<String, String>(legacyToNew.size)
+        for ((rawOld, rawNew) in legacyToNew) {
+            val oldKey = rawOld.trim()
+            val newKey = rawNew.trim()
+            if (oldKey.isNotEmpty() && newKey.isNotEmpty() && oldKey != newKey) {
+                mapping[oldKey] = newKey
+            }
+        }
+        if (mapping.isEmpty()) return false
+
+        return synchronized(cacheLock) {
+            var migrated = false
+
+            val currentFavorites = favoritesLocked()
+            if (currentFavorites.isNotEmpty()) {
+                var favChanged = false
+                val remapped = LinkedHashSet<String>(currentFavorites.size)
+                for (key in currentFavorites) {
+                    val mapped = mapping[key]
+                    if (mapped != null) {
+                        favChanged = true
+                        remapped.add(mapped)
+                    } else {
+                        remapped.add(key)
+                    }
+                }
+                if (favChanged) {
+                    saveFavoritesLocked(remapped.toList())
+                    migrated = true
+                }
+            }
+
+            val currentHidden = hiddenLocked()
+            if (currentHidden.isNotEmpty()) {
+                var hiddenChanged = false
+                val remapped = LinkedHashSet<String>(currentHidden.size)
+                for (key in currentHidden) {
+                    val mapped = mapping[key]
+                    if (mapped != null) {
+                        hiddenChanged = true
+                        remapped.add(mapped)
+                    } else {
+                        remapped.add(key)
+                    }
+                }
+                if (hiddenChanged) {
+                    setHidden(remapped)
+                    migrated = true
+                }
+            }
+
+            val currentLabels = customLabelsLocked()
+            if (currentLabels.isNotEmpty()) {
+                var labelsChanged = false
+                val remapped = LinkedHashMap<String, String>(currentLabels.size)
+                for ((key, label) in currentLabels) {
+                    val mapped = mapping[key]
+                    if (mapped != null) {
+                        labelsChanged = true
+                        // Preserve any pre-existing unmigrated label already stored under the target key.
+                        val hasPreExistingTarget = mapped in currentLabels && mapped !in mapping
+                        if (!hasPreExistingTarget && mapped !in remapped) {
+                            remapped[mapped] = label
+                        }
+                    } else {
+                        remapped[key] = label
+                    }
+                }
+                if (labelsChanged) {
+                    setCustomLabels(remapped)
+                    migrated = true
+                }
+            }
+
+            val currentFolders = popupFoldersLocked()
+            if (currentFolders.isNotEmpty()) {
+                var foldersChanged = false
+                val remapped = LinkedHashMap<String, LinkedHashSet<String>>(currentFolders.size)
+                for ((owner, members) in currentFolders) {
+                    val mappedOwner = mapping[owner]
+                    if (mappedOwner != null) foldersChanged = true
+                    val targetOwner = mappedOwner ?: owner
+                    val targetMembers = remapped.getOrPut(targetOwner) { LinkedHashSet() }
+                    for (member in members) {
+                        val mappedMember = mapping[member]
+                        if (mappedMember != null) foldersChanged = true
+                        val targetMember = mappedMember ?: member
+                        if (targetMember != targetOwner) {
+                            targetMembers.add(targetMember)
+                        }
+                    }
+                }
+                if (foldersChanged) {
+                    val finalized = LinkedHashMap<String, List<String>>(remapped.size)
+                    for ((owner, memberSet) in remapped) {
+                        if (memberSet.isNotEmpty()) {
+                            finalized[owner] = memberSet.toList()
+                        }
+                    }
+                    setPopupFolders(finalized)
+                    migrated = true
+                }
+            }
+
+            val currentPages = spacePagesLocked()
+            if (currentPages.isNotEmpty()) {
+                var pagesChanged = false
+                val remappedPages = currentPages.map { page ->
+                    var pageChanged = false
+                    val remappedItems = page.items.map { item ->
+                        if (item is SpaceItem.AppIcon) {
+                            val mapped = mapping[item.appKey]
+                            if (mapped != null) {
+                                pageChanged = true
+                                item.copy(appKey = mapped)
+                            } else {
+                                item
+                            }
+                        } else {
+                            item
+                        }
+                    }
+                    if (pageChanged) {
+                        pagesChanged = true
+                        page.copy(items = remappedItems)
+                    } else {
+                        page
+                    }
+                }
+                if (pagesChanged) {
+                    saveSpacePagesLocked(remappedPages)
+                    migrated = true
+                }
+            }
+
+            migrated
         }
     }
 

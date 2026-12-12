@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Samsung One UI Home-style Workspace Overview overlay with live page previews, Add Left/Right cards, hold-and-drag horizontal reordering, and contextual bottom dock.
  * - Used by: HomeActivity (opened on empty-space / header long-press on Home or Space pages).
- * - Dependencies: SpacePageModel, WallpaperTheme, UiTheme, NiagaraControls, NiagaraMotion, Tokens, OverviewIcons, strings.xml.
+ * - Dependencies: SpacePageModel, WallpaperTheme, UiTheme, UiDimensions, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: WorkspaceOverviewView (OverviewPage, Callbacks, isOpen, updateInsets, open, refreshPages, dismiss).
  * - Side effects: Renders and safely recycles live page preview bitmaps after detaching ImageViews, animates zoom/drag transitions, cleans up handlers/VelocityTracker on detach, and dispatches haptic/page/reorder/edit callbacks.
  */
@@ -45,12 +45,6 @@ import id.sanja.launcher.model.SpaceSide
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class WorkspaceOverviewView(
     context: Context,
@@ -235,25 +229,25 @@ class WorkspaceOverviewView(
         val focused = currentFocusedPage()
         if (focused == null || focused.isHome) {
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.LAYOUT, R.string.overview_dock_move) {
+                buildDockItem(NiagaraIcons.Kind.LAYOUT, R.string.overview_dock_move) {
                     dismiss(notifyDismissed = false)
                     callbacks.onOpenMoveWidget()
                 },
             )
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.WIDGETS, R.string.overview_dock_widgets) {
+                buildDockItem(NiagaraIcons.Kind.WIDGET, R.string.overview_dock_widgets) {
                     dismiss(notifyDismissed = false)
                     callbacks.onAddHomeWidget()
                 },
             )
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.WALLPAPER, R.string.overview_dock_wallpaper) {
+                buildDockItem(NiagaraIcons.Kind.WALLPAPER, R.string.overview_dock_wallpaper) {
                     dismiss(notifyDismissed = false)
                     callbacks.onChangeWallpaper()
                 },
             )
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.SETTINGS, R.string.overview_dock_settings) {
+                buildDockItem(NiagaraIcons.Kind.SETTINGS, R.string.overview_dock_settings) {
                     dismiss(notifyDismissed = false)
                     callbacks.onOpenSettings()
                 },
@@ -261,13 +255,13 @@ class WorkspaceOverviewView(
         } else {
             val space = focused.spaceConfig ?: return
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.APPS, R.string.overview_dock_apps) {
+                buildDockItem(NiagaraIcons.Kind.APPS, R.string.overview_dock_apps) {
                     dismiss(notifyDismissed = false)
                     callbacks.onSpaceAddApp(space.id)
                 },
             )
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.WIDGETS, R.string.overview_dock_widgets) {
+                buildDockItem(NiagaraIcons.Kind.WIDGET, R.string.overview_dock_widgets) {
                     dismiss(notifyDismissed = false)
                     callbacks.onSpaceAddWidget(space.id)
                 },
@@ -275,7 +269,7 @@ class WorkspaceOverviewView(
             val isSnap = space.placementMode == PlacementMode.SNAP_GRID
             dockContainer.addView(
                 buildDockItem(
-                    if (isSnap) OverviewIcons.Kind.SNAP_GRID else OverviewIcons.Kind.FREEFORM,
+                    if (isSnap) NiagaraIcons.Kind.SNAP_GRID else NiagaraIcons.Kind.FREEFORM,
                     if (isSnap) R.string.overview_dock_snap else R.string.overview_dock_freeform,
                 ) {
                     callbacks.onSpaceToggleMode(space.id)
@@ -284,7 +278,7 @@ class WorkspaceOverviewView(
             if (isSnap) {
                 dockContainer.addView(
                     buildDockItemText(
-                        OverviewIcons.Kind.GRID_SIZE,
+                        NiagaraIcons.Kind.GRID_SIZE,
                         context.getString(R.string.overview_dock_grid_fmt, space.gridCols, space.gridRows),
                     ) {
                         callbacks.onSpaceConfigureGrid(space.id)
@@ -292,7 +286,7 @@ class WorkspaceOverviewView(
                 )
             }
             dockContainer.addView(
-                buildDockItem(OverviewIcons.Kind.SETTINGS, R.string.overview_dock_settings) {
+                buildDockItem(NiagaraIcons.Kind.SETTINGS, R.string.overview_dock_settings) {
                     dismiss(notifyDismissed = false)
                     callbacks.onOpenSettings()
                 },
@@ -300,10 +294,10 @@ class WorkspaceOverviewView(
         }
     }
 
-    private fun buildDockItem(kind: OverviewIcons.Kind, labelRes: Int, onClick: () -> Unit): LinearLayout =
+    private fun buildDockItem(kind: NiagaraIcons.Kind, labelRes: Int, onClick: () -> Unit): LinearLayout =
         buildDockItemText(kind, context.getString(labelRes), onClick)
 
-    private fun buildDockItemText(kind: OverviewIcons.Kind, labelText: String, onClick: () -> Unit): LinearLayout {
+    private fun buildDockItemText(kind: NiagaraIcons.Kind, labelText: String, onClick: () -> Unit): LinearLayout {
         val ui = palette.ui
         val item = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -325,7 +319,7 @@ class WorkspaceOverviewView(
                 }
                 layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(40))
                 val iconView = ImageView(context).apply {
-                    setImageDrawable(OverviewIcons.create(kind, ui.onSurface))
+                    setImageDrawable(NiagaraIcons.create(kind, ui.onSurface))
                     layoutParams = LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER)
                 }
                 addView(iconView)
@@ -648,8 +642,8 @@ class WorkspaceOverviewView(
                 slot.headerLabel.setTextColor(if (isFocused) ui.accent else ui.onSurfaceMuted)
                 if (page.isHome) {
                     slot.homeIcon?.setImageDrawable(
-                        OverviewIcons.create(
-                            OverviewIcons.Kind.HOME,
+                        NiagaraIcons.create(
+                            NiagaraIcons.Kind.HOME,
                             if (isFocused) ui.accent else ui.onSurface,
                         ),
                     )
@@ -1114,7 +1108,7 @@ class WorkspaceOverviewView(
             if (page.isHome) {
                 homeIconView = ImageView(context).apply {
                     contentDescription = context.getString(R.string.overview_home_badge_desc)
-                    setImageDrawable(OverviewIcons.create(OverviewIcons.Kind.HOME, ui.onSurface))
+                    setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.HOME, ui.onSurface))
                     layoutParams = LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply {
                         marginEnd = context.dp(6)
                     }
@@ -1149,7 +1143,7 @@ class WorkspaceOverviewView(
                 }
                 deleteBtn = ImageView(context).apply {
                     contentDescription = context.getString(R.string.overview_remove_space_desc)
-                    setImageDrawable(OverviewIcons.create(OverviewIcons.Kind.TRASH, ui.danger))
+                    setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.TRASH, ui.danger))
                     setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
                     layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32))
                     setOnClickListener {
@@ -1272,7 +1266,7 @@ class WorkspaceOverviewView(
                 layoutParams = LinearLayout.LayoutParams(context.dp(52), context.dp(52))
                 addView(
                     ImageView(context).apply {
-                        setImageDrawable(OverviewIcons.create(OverviewIcons.Kind.PLUS, ui.accent))
+                        setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.PLUS, ui.accent))
                         layoutParams = FrameLayout.LayoutParams(context.dp(24), context.dp(24), Gravity.CENTER)
                     },
                 )

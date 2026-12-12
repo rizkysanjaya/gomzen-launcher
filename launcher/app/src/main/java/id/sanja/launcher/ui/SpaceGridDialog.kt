@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara-style scrollable dialog allowing custom selection of Space grid Columns and Rows with min/max disabled stepper feedback.
  * - Used by: HomeActivity (from WidgetMenuView / WorkspaceOverviewView Space Grid size action).
- * - Dependencies: SpacePageConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: SpacePageConfig, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: SpaceGridDialog.show.
  * - Side effects: Displays a modal Dialog, disables and dims +/- stepper controls at min/max bounds, invokes onSave(cols, rows) on save, and notifies onDismiss callback.
  */
@@ -22,9 +22,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import id.sanja.launcher.R
 import id.sanja.launcher.model.SpacePageConfig
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 
 object SpaceGridDialog {
 

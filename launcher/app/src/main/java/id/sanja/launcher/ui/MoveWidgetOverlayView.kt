@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Live Niagara Move Widget overlay (dual drag/reset handle bars) plus system-themed bottom free-layout pill with stable-height tab content and NiagaraSliderView (align, clock, icon & row spacing, margin).
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
- * - Dependencies: HomeLayoutConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: HomeLayoutConfig, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: MoveWidgetOverlayView (Callbacks, isOpen, updateInsets, open, applyLiveTheme, repositionHandles, dismiss).
  * - Side effects: Animates resize handles and floating controls; requests parent disallow-intercept during drag and emits live-only slider ticks vs commit-on-release callbacks for HomeLayoutConfig persistence.
  */
@@ -33,12 +33,6 @@ import id.sanja.launcher.R
 import id.sanja.launcher.model.HomeAlign
 import id.sanja.launcher.model.HomeLayoutConfig
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class MoveWidgetOverlayView(
     context: Context,

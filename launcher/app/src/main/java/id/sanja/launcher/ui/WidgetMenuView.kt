@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Compact Niagara-style scrollable tonal popup card shown on Clock/Empty-space, Custom Widget, or Space item/canvas long-press with dismiss-safe click guards.
  * - Used by: HomeActivity (onClockLongClick, onMediaLongClick, onCustomWidgetLongClick, Space empty/item long-press).
- * - Dependencies: CustomWidgetItem, SpacePageModel, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: CustomWidgetItem, SpacePageModel, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: WidgetMenuView (Callbacks, isOpen, updateInsets, show, showForCustomWidget, showForSpace, showForSpaceItem, dismiss).
  * - Side effects: Animates card presentation with emphasized curves; wraps action rows in a vertical ScrollView to avoid clipping at large font scales or landscape; dispatches layout, custom widget, wallpaper, Space, and settings callbacks.
  */
@@ -23,12 +23,6 @@ import id.sanja.launcher.model.PlacementMode
 import id.sanja.launcher.model.SpaceItem
 import id.sanja.launcher.model.SpacePageConfig
 import id.sanja.launcher.model.SpaceSide
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class WidgetMenuView(
     context: Context,

@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Bottom-sheet searchable app picker used when adding an app icon onto a Space page, with dismiss-safe click guards and TalkBack control labels.
  * - Used by: HomeActivity.
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPickerSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, dismiss, applyLiveTheme, applyAppTypeface).
  * - Side effects: Filters installed apps, exposes close/clear accessibility descriptions, and toggles soft keyboard; supports drag-down handle dismissal.
  */
@@ -32,12 +32,6 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class AppPickerSheetView(
     context: Context,

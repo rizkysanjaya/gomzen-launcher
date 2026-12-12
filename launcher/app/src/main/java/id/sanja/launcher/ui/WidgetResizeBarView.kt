@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Floating Niagara-style resize bar with custom slider and pill button for adjusting custom widget height.
  * - Used by: HomeActivity (opened when user picks "Resize widget" in WidgetMenuView).
- * - Dependencies: CustomWidgetItem, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: CustomWidgetItem, WallpaperTheme, UiTheme, UiDimensions, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: WidgetResizeBarView (Callbacks, isOpen, updateInsets, show, applyLiveTheme, commitAndDismiss, dismiss).
  * - Side effects: Emits live height updates while dragging NiagaraSliderView and final commit on Done; cancels animators on detach and skips theme rebuilds while GONE.
  */
@@ -19,9 +19,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import id.sanja.launcher.R
 import id.sanja.launcher.model.CustomWidgetItem
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 
 class WidgetResizeBarView(
     context: Context,

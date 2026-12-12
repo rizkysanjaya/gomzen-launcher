@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, Search shortcut, API-gated lock toggle, and drag-down dismissal.
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
- * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateViewportSize, updateInsets, open, refresh, dismiss).
  * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
@@ -28,12 +28,6 @@ import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.model.HomeLayoutConfig
 import id.sanja.launcher.model.SpaceSide
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class SettingsSheetView(
     context: Context,

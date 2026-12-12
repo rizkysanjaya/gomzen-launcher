@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Interactive Niagara tonal bottom sheet for customizing Clock Style (Inline/Stacked, 12h/24h, size, clock/date/weather font) and App Names Font from staged project fonts, with TalkBack labels.
  * - Used by: HomeActivity (opened from SettingsSheetView, MoveWidgetOverlayView, or WidgetMenuView).
- * - Dependencies: LauncherFonts, ClockView, WeatherIconDrawable, HomeLayoutConfig, ClockStyle, HomeAlign, AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: LauncherFonts, ClockView, WeatherIconDrawable, HomeLayoutConfig, ClockStyle, HomeAlign, AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: StyleFontSheetView (Mode, Callbacks, isOpen, updateViewportSize, updateInsets, openClockStyle, openAppFont, applyLiveTheme, dismiss).
  * - Side effects: Animates sheet visibility, decodes font preview rows asynchronously via LauncherFonts.resolveAsync, clamps decorative font preview widths so font names remain readable, scrolls font list to active selection on open, toggles soft keyboard, sets accessibility descriptions on close/clear/slider controls, and triggers live/commit layout, clock, and app-font callbacks and haptics.
  */
@@ -39,12 +39,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class StyleFontSheetView(
     context: Context,

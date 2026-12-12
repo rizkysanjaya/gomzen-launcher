@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Multi-select bottom sheet for curating apps inside a favorite's Niagara pop-up folder, with live search, selection count badge, highlighted checkmark rows, drag-dismiss, and TalkBack semantics.
  * - Used by: HomeActivity (opened from AppPopupView "Edit pop-up folder").
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: FolderPickerSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, dismiss, applyLiveTheme, applyAppTypeface).
  * - Side effects: Filters installed apps (excluding owner app), tracks multi-selection state, toggles soft keyboard, triggers haptics, and commits selected app keys via Callbacks.onSaveFolder.
  */
@@ -34,12 +34,6 @@ import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class FolderPickerSheetView(
     context: Context,

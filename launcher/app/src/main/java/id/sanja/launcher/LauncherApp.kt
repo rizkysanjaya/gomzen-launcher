@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Application entry point registering Koin DI singletons for launcher data, icon packs, icons, weather, calendar agenda, media, notification badges, and preferences with idempotent startup guard for tests.
- * - Used by: AndroidManifest (.LauncherApp), HomeActivity (KoinComponent), MediaNotificationListener (GlobalContext).
- * - Dependencies: org.koin.android, org.koin.core.context.GlobalContext, AppRepository, IconPackManager, IconLoader, LauncherPrefs, WeatherRepository, CalendarRepository, MediaRepository, NotificationBadgeStore.
+ * - Purpose: Application entry point registering Koin DI singletons for launcher data, icon packs, icons, weather, calendar agenda, media, notification badges, widget host management, and preferences with idempotent startup guard for tests.
+ * - Used by: AndroidManifest (.LauncherApp), HomeActivity (KoinComponent), MediaNotificationListener (GlobalContext), LauncherAppDiTest, AppKeyMigrationTest.
+ * - Dependencies: org.koin.android, org.koin.core.context.GlobalContext, AppRepository, IconPackManager, IconLoader, LauncherPrefs, WeatherRepository, CalendarRepository, MediaRepository, NotificationBadgeStore, WidgetHostManager.
  * - Public entries: appModule, LauncherApp.
  * - Side effects: Starts global Koin container on application startup if not already initialized.
  */
@@ -17,6 +17,7 @@ import id.sanja.launcher.data.LauncherPrefs
 import id.sanja.launcher.data.NotificationBadgeStore
 import id.sanja.launcher.media.MediaRepository
 import id.sanja.launcher.weather.WeatherRepository
+import id.sanja.launcher.widget.WidgetHostManager
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
@@ -35,6 +36,7 @@ val appModule = module {
     single { CalendarRepository(androidContext(), get()) }
     single { MediaRepository(androidContext()) }
     single { NotificationBadgeStore() }
+    single { WidgetHostManager(androidContext()) }
 }
 
 class LauncherApp : Application() {

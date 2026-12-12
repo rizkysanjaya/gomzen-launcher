@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, bounded LRU async widget preview rendering, TalkBack control labels, and lifecycle-safe executor cleanup.
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
- * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: WidgetPickerSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, dismiss, applyLiveTheme, release).
  * - Side effects: Queries installed widget providers and renders preview bitmaps into a bounded 8 MB LruCache on lazily managed daemon executors; shuts down executors and evicts cache on detach/release; exposes close/clear accessibility descriptions; toggles soft keyboard.
  */
@@ -43,12 +43,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class WidgetPickerSheetView(
     context: Context,

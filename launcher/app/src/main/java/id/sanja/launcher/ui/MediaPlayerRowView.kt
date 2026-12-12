@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Frameless Niagara-style inline Home screen media player row with rounded artwork and Canvas transport buttons.
  * - Used by: HomeAdapter (TYPE_MEDIA view holder).
- * - Dependencies: MediaState, WallpaperTheme, Tokens, strings.xml, android.util.LruCache.
+ * - Dependencies: MediaState, WallpaperTheme, UiDimensions, Tokens, strings.xml, android.util.LruCache.
  * - Public entries: MediaPlayerRowView (bind).
  * - Side effects: Caches fallback app icons by package name, reuses RippleDrawables and press interpolator across binds, disables button container clipping for prevBtn ripple, and triggers media open/control/long-click callbacks.
  */
@@ -37,12 +37,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
 import id.sanja.launcher.media.MediaState
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class MediaPlayerRowView(context: Context) : FrameLayout(context) {
 

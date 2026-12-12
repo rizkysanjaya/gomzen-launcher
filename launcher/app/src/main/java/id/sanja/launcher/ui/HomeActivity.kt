@@ -2,9 +2,9 @@
  * Header Doc:
  * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
- * - Public entries: HomeActivity (onCreate, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onActivityResult, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and AppWidgetHost listening, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
+ * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
+ * - Public entries: HomeActivity (onCreate, onSaveInstanceState, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onSearchRequested).
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and Koin-injected AppWidgetHost listening, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -12,7 +12,6 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.Dialog
 import android.app.role.RoleManager
-import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -90,15 +89,6 @@ import kotlin.math.roundToInt
 
 class HomeActivity : AppCompatActivity(), KoinComponent {
 
-    private sealed interface WidgetTarget {
-        data object Home : WidgetTarget
-        data class Space(
-            val spaceId: String,
-            val tapXFrac: Float,
-            val tapYFrac: Float,
-        ) : WidgetTarget
-    }
-
     private val repository: AppRepository by inject()
     private val iconLoader: IconLoader by inject()
     private val iconPackManager: IconPackManager by inject()
@@ -107,6 +97,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private val mediaRepository: MediaRepository by inject()
     private val notificationBadgeStore: NotificationBadgeStore by inject()
     private val calendarRepository: CalendarRepository by inject()
+    private val widgetHostManager: WidgetHostManager by inject()
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var backgroundTint: View
@@ -129,7 +120,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private lateinit var iconStyleSheet: IconStyleSheetView
     private lateinit var onboardingSheet: OnboardingSheetView
     private lateinit var gestureController: HomeGestureController
-    private lateinit var widgetHostManager: WidgetHostManager
+    private lateinit var widgetController: HomeWidgetController
     private lateinit var homeAdapter: HomeAdapter
     private val layoutManager = LinearLayoutManager(this)
     private var wallpaperTheme = WallpaperTheme(this)
@@ -154,15 +145,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var spacePageIdsInOrder: List<String> = emptyList()
     private var homePageIndex: Int = 0
     private var overviewTapOrigin: Triple<String, Float, Float>? = null
-    private var pendingWidgetTarget: WidgetTarget = WidgetTarget.Home
-    private var pendingBindWidgetId: Int = -1
-    private var pendingBindLabel: String? = null
-    private var pendingBindHeightDp: Int? = null
-    private var pendingBindTarget: WidgetTarget = WidgetTarget.Home
-    private var pendingConfigureWidgetId: Int = -1
-    private var pendingConfigureItem: CustomWidgetItem? = null
-    private var pendingConfigureTarget: WidgetTarget = WidgetTarget.Home
-    private var pendingConfigureGridSpan: Pair<Int, Int>? = null
     private var pendingAppTarget: Triple<String, Float, Float>? = null
     private var appPopupLoadJob: Job? = null
     private var iconStyleLoadJob: Job? = null
@@ -177,22 +159,16 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private val widgetBindLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        val widgetId = result.data?.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            pendingBindWidgetId,
-        ) ?: pendingBindWidgetId
-        val fallbackLabel = pendingBindLabel
-        val fallbackHeightDp = pendingBindHeightDp
-        val target = pendingBindTarget
-        pendingBindWidgetId = -1
-        pendingBindLabel = null
-        pendingBindHeightDp = null
-        pendingBindTarget = WidgetTarget.Home
+        if (::widgetController.isInitialized) {
+            widgetController.onBindResult(result.resultCode, result.data)
+        }
+    }
 
-        if (result.resultCode == RESULT_OK && widgetId >= 0) {
-            proceedAfterBind(widgetId, fallbackLabel, fallbackHeightDp, target)
-        } else if (widgetId >= 0) {
-            widgetHostManager.deleteAppWidgetId(widgetId)
+    private val widgetConfigureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (::widgetController.isInitialized) {
+            widgetController.onConfigureResult(result.resultCode, result.data)
         }
     }
 
@@ -257,7 +233,33 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         homeLayoutCache = prefs.homeLayout()
         clockTypefaceCache = LauncherFonts.resolve(this, prefs.clockFontId())
         appTypefaceCache = LauncherFonts.resolve(this, prefs.appFontId())
-        widgetHostManager = WidgetHostManager(this)
+        widgetController = HomeWidgetController(
+            context = this,
+            widgetHostManager = widgetHostManager,
+            prefs = prefs,
+            launchBindIntent = { intent -> widgetBindLauncher.launch(intent) },
+            launchConfigureIntent = { intent -> widgetConfigureLauncher.launch(intent) },
+            callbacks = object : HomeWidgetController.Callbacks {
+                override fun onCustomWidgetCommitted(item: CustomWidgetItem) {
+                    rebuildLists()
+                    if (currentMode != SurfaceMode.HOME) {
+                        setMode(SurfaceMode.HOME, scrollToTop = true)
+                    } else if (workspacePager.currentPageIndex != homePageIndex) {
+                        workspacePager.scrollToPage(homePageIndex, smooth = true)
+                    }
+                }
+
+                override fun onSpaceWidgetCommitted(updatedPage: SpacePageConfig) {
+                    spaceViews[updatedPage.id]?.updateConfig(updatedPage)
+                }
+
+                override fun onWidgetBindFailed() {
+                    Toast.makeText(this@HomeActivity, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        widgetController.restoreInstanceState(savedInstanceState)
+        widgetController.reconcileOrphans()
         rootContainer = buildRoot()
         setContentView(rootContainer)
 
@@ -471,6 +473,13 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (::widgetPickerSheet.isInitialized) widgetPickerSheet.updateViewportSize()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::widgetController.isInitialized) {
+            widgetController.saveInstanceState(outState)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter().apply {
@@ -481,7 +490,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         ContextCompat.registerReceiver(this, clockReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         repository.start()
         if (prefs.showMediaPlayer()) mediaRepository.start()
-        if (::widgetHostManager.isInitialized) widgetHostManager.startListening()
+        widgetHostManager.startListening()
     }
 
     override fun onStop() {
@@ -494,7 +503,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (::pullIndicator.isInitialized) pullIndicator.hideImmediately()
         repository.stop()
         mediaRepository.stop()
-        if (::widgetHostManager.isInitialized) widgetHostManager.stopListening()
+        widgetHostManager.stopListening()
         super.onStop()
     }
 
@@ -506,38 +515,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (::widgetPickerSheet.isInitialized) widgetPickerSheet.release()
         dismissAllDialogs()
         if (::workspaceOverview.isInitialized) workspaceOverview.dismiss(notifyDismissed = false)
-        if (::widgetHostManager.isInitialized) widgetHostManager.clearViewCache()
+        widgetHostManager.clearViewCache()
         super.onDestroy()
-    }
-
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
-            val widgetId = data?.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                pendingConfigureWidgetId,
-            ) ?: pendingConfigureWidgetId
-            val item = pendingConfigureItem
-            val target = pendingConfigureTarget
-            val gridSpan = pendingConfigureGridSpan
-            pendingConfigureWidgetId = -1
-            pendingConfigureItem = null
-            pendingConfigureTarget = WidgetTarget.Home
-            pendingConfigureGridSpan = null
-
-            if (resultCode == RESULT_OK && widgetId >= 0 && item != null) {
-                when (target) {
-                    WidgetTarget.Home -> commitCustomWidget(item)
-                    is WidgetTarget.Space -> {
-                        val (colsSpan, rowsSpan) = gridSpan ?: (2 to 2)
-                        commitSpaceWidget(target, item, colsSpan, rowsSpan)
-                    }
-                }
-            } else if (widgetId >= 0) {
-                widgetHostManager.deleteAppWidgetId(widgetId)
-            }
-        }
     }
 
     private fun buildRoot(): FrameLayout {
@@ -659,7 +638,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 override fun onOpenAppFont() = openAppFont()
                 override fun onOpenSettings() = openSettings()
                 override fun onChangeWallpaper() = openWallpaperPicker()
-                override fun onAddCustomWidget() = openWidgetPicker(WidgetTarget.Home)
+                override fun onAddCustomWidget() = openWidgetPicker(HomeWidgetController.WidgetTarget.Home)
                 override fun onAddSpace(side: SpaceSide) = addSpace(side)
                 override fun onResizeCustomWidget(item: CustomWidgetItem) = openWidgetResize(item)
                 override fun onMoveCustomWidget(item: CustomWidgetItem, delta: Int) =
@@ -669,7 +648,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 override fun onSpaceAddApp(spaceId: String, tapXFrac: Float, tapYFrac: Float) =
                     openAppPicker(spaceId, tapXFrac, tapYFrac)
                 override fun onSpaceAddWidget(spaceId: String, tapXFrac: Float, tapYFrac: Float) =
-                    openWidgetPicker(WidgetTarget.Space(spaceId, tapXFrac, tapYFrac))
+                    openWidgetPicker(HomeWidgetController.WidgetTarget.Space(spaceId, tapXFrac, tapYFrac))
                 override fun onSpaceTogglePlacementMode(spaceId: String) =
                     toggleSpacePlacementMode(spaceId)
                 override fun onSpaceConfigureGridSize(spaceId: String) =
@@ -722,7 +701,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             widgetHostManager = widgetHostManager,
             callbacks = object : WidgetPickerSheetView.Callbacks {
                 override fun onWidgetSelected(option: WidgetHostManager.WidgetOption) {
-                    handleWidgetOptionSelected(option)
+                    widgetPickerSheet.dismiss()
+                    widgetController.handleWidgetOptionSelected(option)
                 }
 
                 override fun onDismissed() = Unit
@@ -993,12 +973,23 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private fun render(apps: List<AppRepository.InstalledApp>) {
         allApps = apps
         appsByKey = apps.associateBy { it.key }
+        val migrated = if (apps.isNotEmpty()) {
+            prefs.migrateLegacyAppKeys(apps.associate { it.legacyKey to it.key })
+        } else {
+            false
+        }
         val isFreshInstall = apps.isNotEmpty() && !prefs.onboardingCompleted() && prefs.favorites().isEmpty()
         if (apps.isNotEmpty()) {
             if (!isFreshInstall && !prefs.onboardingCompleted()) {
                 prefs.setOnboardingCompleted(true)
             }
             prefs.ensureInitialized(defaultFavoriteKeys(apps, packageName))
+        }
+        if (migrated) {
+            val updatedPages = prefs.spacePages().associateBy { it.id }
+            spaceViews.forEach { (id, view) ->
+                updatedPages[id]?.let { view.updateConfig(it) }
+            }
         }
         rebuildLists()
         spaceViews.values.forEach { it.updateApps(apps) }
@@ -1503,7 +1494,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
         override fun onChangeWallpaper() = openWallpaperPicker()
 
-        override fun onAddHomeWidget() = openWidgetPicker(WidgetTarget.Home)
+        override fun onAddHomeWidget() = openWidgetPicker(HomeWidgetController.WidgetTarget.Home)
 
         override fun onSpaceAddApp(spaceId: String) {
             val origin = overviewTapOrigin?.takeIf { it.first == spaceId }
@@ -1516,7 +1507,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             val origin = overviewTapOrigin?.takeIf { it.first == spaceId }
             val tx = origin?.second ?: 0.5f
             val ty = origin?.third ?: 0.4f
-            openWidgetPicker(WidgetTarget.Space(spaceId, tx, ty))
+            openWidgetPicker(HomeWidgetController.WidgetTarget.Space(spaceId, tx, ty))
         }
 
         override fun onSpaceToggleMode(spaceId: String) {
@@ -1560,8 +1551,10 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         )
     }
 
-    private fun openWidgetPicker(target: WidgetTarget = WidgetTarget.Home) {
-        pendingWidgetTarget = target
+    private fun openWidgetPicker(
+        target: HomeWidgetController.WidgetTarget = HomeWidgetController.WidgetTarget.Home,
+    ) {
+        widgetController.pendingWidgetTarget = target
         if (::searchOverlay.isInitialized && searchOverlay.isOpen) {
             setMode(SurfaceMode.HOME, scrollToTop = false)
         }
@@ -1569,99 +1562,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         activeSpacePageView()?.exitEditMode(commit = true)
         if (moveWidgetOverlay.isOpen) moveWidgetOverlay.dismiss()
         widgetPickerSheet.open(wallpaperTheme.palette)
-    }
-
-    private fun handleWidgetOptionSelected(option: WidgetHostManager.WidgetOption) {
-        widgetPickerSheet.dismiss()
-        val target = pendingWidgetTarget
-        pendingWidgetTarget = WidgetTarget.Home
-        val appWidgetId = widgetHostManager.allocateAppWidgetId()
-        val provider = option.providerInfo
-        if (widgetHostManager.bindIfAllowed(appWidgetId, provider)) {
-            proceedAfterBind(appWidgetId, option.label, option.defaultHeightDp, target)
-        } else {
-            pendingBindWidgetId = appWidgetId
-            pendingBindLabel = option.label
-            pendingBindHeightDp = option.defaultHeightDp
-            pendingBindTarget = target
-            val launched = runCatching {
-                widgetBindLauncher.launch(widgetHostManager.buildBindIntent(appWidgetId, provider))
-                true
-            }.getOrDefault(false)
-            if (!launched) {
-                pendingBindWidgetId = -1
-                pendingBindLabel = null
-                pendingBindHeightDp = null
-                pendingBindTarget = WidgetTarget.Home
-                widgetHostManager.deleteAppWidgetId(appWidgetId)
-                Toast.makeText(this, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun proceedAfterBind(
-        appWidgetId: Int,
-        fallbackLabel: String?,
-        fallbackHeightDp: Int?,
-        target: WidgetTarget,
-    ) {
-        val provider = widgetHostManager.providerInfo(appWidgetId)
-        if (provider == null) {
-            widgetHostManager.deleteAppWidgetId(appWidgetId)
-            Toast.makeText(this, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val label = fallbackLabel?.takeIf { it.isNotBlank() }
-            ?: runCatching { provider.loadLabel(packageManager).toString() }.getOrNull()
-            ?: provider.provider.packageName
-        val heightDp = fallbackHeightDp ?: widgetHostManager.defaultHeightDp(provider)
-        val item = CustomWidgetItem(
-            appWidgetId = appWidgetId,
-            providerPackage = provider.provider.packageName,
-            providerClass = provider.provider.className,
-            label = label,
-            heightDp = heightDp,
-        )
-        val gridSpan = if (target is WidgetTarget.Space) {
-            val page = prefs.spacePages().firstOrNull { it.id == target.spaceId }
-            val cols = page?.gridCols ?: SpacePageConfig.DEFAULT_GRID_COLS
-            val rows = page?.gridRows ?: SpacePageConfig.DEFAULT_GRID_ROWS
-            widgetHostManager.defaultGridSpan(provider, cols, rows)
-        } else {
-            null
-        }
-        if (widgetHostManager.requiresConfiguration(provider)) {
-            pendingConfigureWidgetId = appWidgetId
-            pendingConfigureItem = item
-            pendingConfigureTarget = target
-            pendingConfigureGridSpan = gridSpan
-            if (!widgetHostManager.startConfigure(this, appWidgetId, REQUEST_CONFIGURE_WIDGET)) {
-                pendingConfigureWidgetId = -1
-                pendingConfigureItem = null
-                pendingConfigureTarget = WidgetTarget.Home
-                pendingConfigureGridSpan = null
-                widgetHostManager.deleteAppWidgetId(appWidgetId)
-                Toast.makeText(this, R.string.widget_bind_failed, Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            when (target) {
-                WidgetTarget.Home -> commitCustomWidget(item)
-                is WidgetTarget.Space -> {
-                    val (colsSpan, rowsSpan) = gridSpan ?: (2 to 2)
-                    commitSpaceWidget(target, item, colsSpan, rowsSpan)
-                }
-            }
-        }
-    }
-
-    private fun commitCustomWidget(item: CustomWidgetItem) {
-        prefs.addCustomWidget(item)
-        rebuildLists()
-        if (currentMode != SurfaceMode.HOME) {
-            setMode(SurfaceMode.HOME, scrollToTop = true)
-        } else if (workspacePager.currentPageIndex != homePageIndex) {
-            workspacePager.scrollToPage(homePageIndex, smooth = true)
-        }
     }
 
     private fun activeSpacePageView(): SpacePageView? {
@@ -1833,63 +1733,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             showLabel = !prefs.hideFavoriteLabels(),
         )
         val updated = page.copy(items = page.items + iconItem)
-        prefs.updateSpacePage(updated)
-        spaceViews[page.id]?.updateConfig(updated)
-    }
-
-    private fun commitSpaceWidget(
-        target: WidgetTarget.Space,
-        item: CustomWidgetItem,
-        spanCols: Int,
-        spanRows: Int,
-    ) {
-        val page = prefs.spacePages().firstOrNull { it.id == target.spaceId } ?: run {
-            widgetHostManager.deleteAppWidgetId(item.appWidgetId)
-            return
-        }
-        val cols = page.gridCols
-        val rows = page.gridRows
-        val rect = if (page.placementMode == PlacementMode.SNAP_GRID) {
-            val targetCol = (target.tapXFrac * cols - spanCols / 2f).roundToInt()
-            val targetRow = (target.tapYFrac * rows - spanRows / 2f).roundToInt()
-            val (col, row) = SpacePageConfig.findNearestOpenCell(
-                targetCol = targetCol,
-                targetRow = targetRow,
-                spanCols = spanCols,
-                spanRows = spanRows,
-                cols = cols,
-                rows = rows,
-                occupiedItems = page.items,
-            )
-            android.graphics.RectF(
-                col / cols.toFloat(),
-                row / rows.toFloat(),
-                (col + spanCols) / cols.toFloat(),
-                (row + spanRows) / rows.toFloat(),
-            )
-        } else {
-            val wFrac = (spanCols / cols.toFloat()).coerceIn(0.24f, 0.92f)
-            val hFrac = (spanRows / rows.toFloat()).coerceIn(0.14f, 0.72f)
-            SpacePageConfig.clampFreeformRect(
-                xFrac = target.tapXFrac - wFrac / 2f,
-                yFrac = target.tapYFrac - hFrac / 2f,
-                wFrac = wFrac,
-                hFrac = hFrac,
-            )
-        }
-
-        val spaceWidget = SpaceItem.Widget(
-            id = "widget_${item.appWidgetId}",
-            appWidgetId = item.appWidgetId,
-            providerPackage = item.providerPackage,
-            providerClass = item.providerClass,
-            label = item.label,
-            xFrac = rect.left,
-            yFrac = rect.top,
-            wFrac = rect.width(),
-            hFrac = rect.height(),
-        )
-        val updated = page.copy(items = page.items + spaceWidget)
         prefs.updateSpacePage(updated)
         spaceViews[page.id]?.updateConfig(updated)
     }
@@ -2388,7 +2231,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
         override fun onOpenAddWidget() {
             settingsSheet.dismiss()
-            openWidgetPicker(WidgetTarget.Home)
+            openWidgetPicker(HomeWidgetController.WidgetTarget.Home)
         }
 
         override fun onAddSpace(side: SpaceSide) {
@@ -2769,11 +2612,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         repository.launch(app, null, options)
     }
 
-    private fun dp(value: Number): Int =
-        (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
     private companion object {
-        const val REQUEST_CONFIGURE_WIDGET = 4102
         const val HOME_PAGE_KEY = "__niagara_home__"
         const val DEFAULT_BACKUP_FILENAME = "launcher-backup.json"
         const val MAX_BACKUP_BYTES = 2 * 1024 * 1024

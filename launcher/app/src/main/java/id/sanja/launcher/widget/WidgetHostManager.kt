@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Manages AppWidgetHost lifecycle, multi-profile API-guarded provider discovery/grouping, widget binding/configuration, and cached host views.
- * - Used by: HomeActivity, HomeAdapter, WidgetPickerSheetView, SpacePageView, WidgetHostManagerTest, AppRepositoryWorkProfileTest.
+ * - Purpose: Application-scoped AppWidgetHost lifecycle manager with multi-profile API-guarded provider discovery/grouping, widget binding/configuration, orphan widget ID reconciliation, and cached host views.
+ * - Used by: LauncherApp (Koin), HomeActivity, HomeWidgetController, HomeAdapter, WidgetPickerSheetView, SpacePageView, WidgetHostManagerTest, AppRepositoryWorkProfileTest, AppKeyMigrationTest.
  * - Dependencies: android.appwidget.AppWidgetHost, android.appwidget.AppWidgetManager, android.content.pm.LauncherApps, android.content.pm.PackageManager, android.os.UserManager, CustomWidgetItem, LauncherWidgetHostView.
- * - Public entries: WidgetHostManager (loadAvailableWidgets, loadGroupedWidgets, ...), WidgetOption, WidgetAppGroup, HOST_ID.
- * - Side effects: Starts/stops AppWidgetHost listening, allocates/deletes system appWidgetIds, queries widget providers across user profiles, binds widgets, updates widget size IPC.
+ * - Public entries: WidgetHostManager (startListening, stopListening, clearViewCache, removeCachedView, allocateAppWidgetId, deleteAppWidgetId, reconcileOrphanWidgetIds, bindIfAllowed, buildBindIntent, requiresConfiguration, startConfigure, providerInfo, defaultHeightDp, loadAvailableWidgets, loadGroupedWidgets, loadWidgetPreview, getOrCreateView, defaultGridSpan, updateViewSize), WidgetOption, WidgetAppGroup, HOST_ID.
+ * - Side effects: Holds applicationContext (never Activity), starts/stops AppWidgetHost listening, allocates/deletes/reconciles system appWidgetIds, queries widget providers across user profiles, binds widgets, updates widget size IPC.
  */
 package id.sanja.launcher.widget
 
@@ -28,7 +28,7 @@ import android.util.SizeF
 import id.sanja.launcher.model.CustomWidgetItem
 import kotlin.math.roundToInt
 
-class WidgetHostManager(private val context: Context) {
+class WidgetHostManager(context: Context) {
 
     data class WidgetOption(
         val providerInfo: AppWidgetProviderInfo,
@@ -44,8 +44,9 @@ class WidgetHostManager(private val context: Context) {
         val widgets: List<WidgetOption>,
     )
 
-    private val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(context)
-    private val appWidgetHost: AppWidgetHost = object : AppWidgetHost(context.applicationContext, HOST_ID) {
+    private val appContext: Context = context.applicationContext ?: context
+    private val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(appContext)
+    private val appWidgetHost: AppWidgetHost = object : AppWidgetHost(appContext, HOST_ID) {
         override fun onCreateView(
             ctx: Context,
             appWidgetId: Int,
@@ -84,6 +85,23 @@ class WidgetHostManager(private val context: Context) {
     fun deleteAppWidgetId(appWidgetId: Int) {
         viewCache.remove(appWidgetId)
         runCatching { appWidgetHost.deleteAppWidgetId(appWidgetId) }
+    }
+
+    /**
+     * Reaps any system-allocated appWidgetIds owned by this host that are no longer tracked
+     * in [validIds] (API 26+). Returns the number of orphan IDs deleted.
+     */
+    fun reconcileOrphanWidgetIds(validIds: Set<Int>): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return 0
+        val hostIds = runCatching { appWidgetHost.appWidgetIds }.getOrNull() ?: return 0
+        var reaped = 0
+        for (id in hostIds) {
+            if (id !in validIds) {
+                runCatching { deleteAppWidgetId(id) }
+                reaped++
+            }
+        }
+        return reaped
     }
 
     fun bindIfAllowed(appWidgetId: Int, provider: AppWidgetProviderInfo): Boolean {
@@ -134,14 +152,14 @@ class WidgetHostManager(private val context: Context) {
         val rawDp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && provider.targetCellHeight > 0) {
             provider.targetCellHeight * CELL_APPROX_DP
         } else {
-            val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+            val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
             (provider.minHeight / density).roundToInt()
         }
         return CustomWidgetItem.clampHeightDp(if (rawDp > 0) rawDp else CustomWidgetItem.DEFAULT_HEIGHT_DP)
     }
 
     fun loadAvailableWidgets(): List<AppWidgetProviderInfo> {
-        val userManager = context.getSystemService(UserManager::class.java)
+        val userManager = appContext.getSystemService(UserManager::class.java)
         val profiles = runCatching { userManager?.userProfiles }
             .getOrNull()
             ?.filterNotNull()
@@ -166,7 +184,7 @@ class WidgetHostManager(private val context: Context) {
     }
 
     fun loadGroupedWidgets(): List<WidgetAppGroup> {
-        val pm = context.packageManager
+        val pm = appContext.packageManager
         val providers = loadAvailableWidgets()
 
         val grouped = LinkedHashMap<String, MutableList<WidgetOption>>()
@@ -185,7 +203,7 @@ class WidgetHostManager(private val context: Context) {
             grouped.getOrPut(pkg) { ArrayList() }.add(option)
         }
 
-        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        val launcherApps = appContext.getSystemService(LauncherApps::class.java)
         return grouped.entries.mapNotNull { (pkg, widgets) ->
             val appInfo = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -210,10 +228,10 @@ class WidgetHostManager(private val context: Context) {
     }
 
     fun loadWidgetPreview(providerInfo: AppWidgetProviderInfo): Drawable? {
-        val dpi = context.resources.displayMetrics.densityDpi
+        val dpi = appContext.resources.displayMetrics.densityDpi
         return runCatching {
-            providerInfo.loadPreviewImage(context, dpi)
-                ?: providerInfo.loadIcon(context, dpi)
+            providerInfo.loadPreviewImage(appContext, dpi)
+                ?: providerInfo.loadIcon(appContext, dpi)
         }.getOrNull()
     }
 
@@ -225,7 +243,7 @@ class WidgetHostManager(private val context: Context) {
         if (existing != null) return existing
         val info = providerInfo(appWidgetId) ?: return null
         val hostView = runCatching {
-            appWidgetHost.createView(context.applicationContext, appWidgetId, info) as? LauncherWidgetHostView
+            appWidgetHost.createView(appContext, appWidgetId, info) as? LauncherWidgetHostView
         }.getOrNull() ?: return null
         viewCache[appWidgetId] = hostView
         return hostView
@@ -236,7 +254,7 @@ class WidgetHostManager(private val context: Context) {
         gridCols: Int,
         gridRows: Int,
     ): Pair<Int, Int> {
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
         val rawCols = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && provider.targetCellWidth > 0) {
             provider.targetCellWidth
         } else {
@@ -252,7 +270,7 @@ class WidgetHostManager(private val context: Context) {
 
     fun updateViewSize(view: LauncherWidgetHostView, widthPx: Int, heightPx: Int) {
         if (widthPx <= 0 || heightPx <= 0) return
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
         val wDp = (widthPx / density).roundToInt().coerceAtLeast(100)
         val hDp = (heightPx / density).roundToInt().coerceAtLeast(CustomWidgetItem.MIN_HEIGHT_DP)
         val sizePair = wDp to hDp
@@ -272,7 +290,7 @@ class WidgetHostManager(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellWidth > 0 && info.targetCellHeight > 0) {
             return "${info.targetCellWidth}\u00D7${info.targetCellHeight}"
         }
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
         val cols = ((info.minWidth / density) / CELL_APPROX_DP).roundToInt().coerceIn(1, 5)
         val rows = ((info.minHeight / density) / CELL_APPROX_DP).roundToInt().coerceIn(1, 5)
         return "$cols\u00D7$rows"

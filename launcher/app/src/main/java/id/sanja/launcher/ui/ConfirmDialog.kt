@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Hand-crafted Light/Dark Niagara tonal scrollable modal dialog for destructive confirmations and accessibility prominent disclosure.
  * - Used by: HomeActivity (reset defaults confirmation, remove space confirmation, accessibility gesture disclosure).
- * - Dependencies: WallpaperTheme, UiTheme, LauncherFonts, NiagaraChrome, NiagaraMotion, R.string.action_cancel.
+ * - Dependencies: WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraChrome, NiagaraMotion, R.string.action_cancel.
  * - Public entries: ConfirmDialog.show.
  * - Side effects: Displays a modal Dialog with enter animation, invokes onConfirm on approval, and notifies onDismiss when dismissed.
  */
@@ -21,9 +21,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import id.sanja.launcher.R
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 
 object ConfirmDialog {
 

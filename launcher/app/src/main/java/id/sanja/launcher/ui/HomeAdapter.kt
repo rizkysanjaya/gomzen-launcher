@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding with landscape height cap + Clock/locale-aware Date/Weather/Calendar Agenda using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing, inline notification dots/previews, pop-up folder chevron indicator, and swipe-right pop-up gesture) and All Apps with custom app labels across both surfaces.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
- * - Dependencies: IconLoader, NotificationSummary, CalendarEvent, CalendarRepository, NiagaraIcons, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
+ * - Dependencies: IconLoader, NotificationSummary, CalendarEvent, CalendarRepository, NiagaraIcons, WallpaperTheme, UiDimensions, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
  * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, refreshFavorites, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
  * - Side effects: Binds layout spacing/alignment/icons/custom labels/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached locale-aware date formatters, landscape top-spacer capping, single-line ellipsized clock metadata, app-font empty hint, wide-screen label clamping, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
  */
@@ -52,12 +52,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class HomeAdapter(
     private val iconLoader: IconLoader,

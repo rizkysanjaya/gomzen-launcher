@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Niagara-style tonal in-place app pop-up card showing grouped pop-up folder apps, app shortcuts, and core actions (including Rename for all apps and Edit pop-up folder for favorites) with dismiss-safe click guards.
  * - Used by: HomeActivity (on long-press or swipe-right of any app row).
- * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
  * - Side effects: Animates card presentation with emphasized curves; dispatches PopupAction callbacks to HomeActivity.
  */
@@ -26,12 +26,6 @@ import android.widget.TextView
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class AppPopupView(
     context: Context,

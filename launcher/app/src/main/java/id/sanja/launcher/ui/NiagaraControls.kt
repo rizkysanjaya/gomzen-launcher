@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Custom hand-crafted Niagara UI widgets and chrome builders (zero stock Switch/SeekBar/Dialog chrome) with TalkBack accessibility semantics.
  * - Used by: SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, ConfirmDialog, pickers, dialogs, and overview.
- * - Dependencies: UiTheme, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.os.Bundle, android.view.*, android.view.accessibility.*, android.widget.*.
+ * - Dependencies: UiTheme, UiDimensions, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.os.Bundle, android.view.*, android.view.accessibility.*, android.widget.*.
  * - Public entries: NiagaraSwitchView, NiagaraSliderView, NiagaraChrome.
  * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach), exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
  */
@@ -20,7 +20,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -339,12 +338,7 @@ class NiagaraSliderView(context: Context) : View(context) {
 
 object NiagaraChrome {
 
-    fun dp(ctx: Context, value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            ctx.resources.displayMetrics,
-        ).toInt()
+    fun dp(ctx: Context, value: Int): Int = ctx.dp(value)
 
     fun surfaceCardDrawable(ui: UiTheme.Palette, radiusDp: Int = 26, ctx: Context): GradientDrawable {
         val r = dp(ctx, radiusDp).toFloat()

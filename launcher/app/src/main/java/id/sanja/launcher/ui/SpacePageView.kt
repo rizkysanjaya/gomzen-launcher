@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Customizable Left/Right Space canvas supporting hold-to-add apps/widgets, drag-and-drop icons, and interactive 4-handle Move/Resize in Snap-to-grid or Freeform mode.
  * - Used by: HomeActivity (inside HomeWorkspacePager).
- * - Dependencies: SpacePageModel, HomeLayoutConfig, AppRepository, IconLoader, WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, Tokens, strings.xml.
+ * - Dependencies: SpacePageModel, HomeLayoutConfig, AppRepository, IconLoader, WidgetHostManager, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, Tokens, strings.xml.
  * - Public entries: SpacePageView (Callbacks, spaceId, isEditingOrDragging, updateConfig, updateApps, applyPalette, applyAppTypeface, applyAppIconSizeDp, updateInsets, enterEditMode, exitEditMode, onSizeChanged).
  * - Side effects: Renders hosted AppWidgets and app icons (with friendly fallback labels for uninstalled apps); recomputes icon sizing on layout/rotation size changes; dynamically docks editBar top/bottom based on edited item bounds; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
  */
@@ -47,12 +47,6 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class SpacePageView(
     context: Context,

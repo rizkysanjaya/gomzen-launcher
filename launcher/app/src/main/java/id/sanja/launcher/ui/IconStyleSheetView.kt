@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Interactive Light/Dark Niagara bottom sheet for customizing icon shape, Material You themed icons, and third-party icon packs with a live 4-icon preview.
  * - Used by: HomeActivity (opened from SettingsSheetView).
- * - Dependencies: AppRepository, IconLoader, IconPackInfo, IconShape, IconStyleConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: AppRepository, IconLoader, IconPackInfo, IconShape, IconStyleConfig, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: IconStyleSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, refreshPreview, applyLiveTheme, dismiss).
  * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen), fetches live drawables from IconLoader for preview tiles, exposes TalkBack labels on controls, and dispatches icon-style change callbacks and haptics.
  */
@@ -29,12 +29,6 @@ import id.sanja.launcher.data.IconLoader
 import id.sanja.launcher.data.IconPackInfo
 import id.sanja.launcher.model.IconShape
 import id.sanja.launcher.model.IconStyleConfig
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 class IconStyleSheetView(
     context: Context,

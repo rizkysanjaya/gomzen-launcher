@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara-style weather detail card and location picker modal dialogs with scrollable content and cancellable async jobs.
  * - Used by: HomeActivity (on inline weather chip click or Settings weather location action).
- * - Dependencies: WeatherRepository, WeatherSnapshot, WeatherIconDrawable, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
+ * - Dependencies: WeatherRepository, WeatherSnapshot, WeatherIconDrawable, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
  * - Public entries: WeatherDialog (showDetails, showLocationPicker).
  * - Side effects: Displays modal Dialogs (focusing city input with SOFT_INPUT_STATE_VISIBLE in location picker), triggers/cancels network and location coroutines asynchronously, notifies onDismiss callback.
  */
@@ -35,12 +35,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
-private fun Context.dp(value: Number): Int =
-    (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
-
-private fun Context.dpFloat(value: Number): Float =
-    value.toFloat() * resources.displayMetrics.density
 
 object WeatherDialog {
 
