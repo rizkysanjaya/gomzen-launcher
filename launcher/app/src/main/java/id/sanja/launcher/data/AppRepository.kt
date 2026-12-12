@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: App inventory with work-profile awareness, stable user-serial app keys with legacy-hash key metadata for migration, serialized off-main reloading, background LauncherApps callbacks, managed-profile broadcast listening, icon cache invalidation, shortcuts, launch actions, and diacritic-folded search/sort helpers.
- * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView, NiagaraState, SearchRankerTest, AppRepositoryWorkProfileTest, AppKeyMigrationTest.
+ * - Purpose: App inventory with work-profile awareness and quiet-mode control, stable user-serial app keys with legacy-hash key metadata for migration, serialized off-main reloading, background LauncherApps callbacks, managed-profile broadcast listening, icon cache invalidation, shortcuts, launch actions, and diacritic-folded search/sort helpers.
+ * - Used by: LauncherApp (Koin), HomeActivity, SearchOverlayView, AppPopupView, SettingsSheetView, NiagaraState, SearchRankerTest, AppRepositoryWorkProfileTest, WorkProfileFilterTest, AppKeyMigrationTest.
  * - Dependencies: android.content.pm.LauncherApps, PackageManager, android.os.UserManager, android.os.HandlerThread, androidx.core.content.ContextCompat, IconLoader, kotlinx.coroutines, kotlinx.coroutines.sync.Mutex.
- * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, hasWorkProfile, isWorkProfilePaused, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, sectionSortKey, foldForSearch, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
- * - Side effects: Starts/stops a daemon HandlerThread for LauncherApps.Callback; registers/unregisters a non-exported BroadcastReceiver for managed-profile availability/unlock intents; performs serialized LauncherApps/PackageManager/UserManager Binder queries on Dispatchers.IO; invalidates IconLoader on package events; launches activities/shortcuts.
+ * - Public entries: AppRepository (InstalledApp, apps, start, stop, reload, hasWorkProfile, isWorkProfilePaused, setWorkProfilePaused, find, launch, shortcutsFor, shortcutIcon, launchShortcut), sectionOf, sectionSortKey, foldForSearch, resolveFavoriteLabel, searchApps, recentApps, defaultFavoriteKeys.
+ * - Side effects: Starts/stops a daemon HandlerThread for LauncherApps.Callback; registers/unregisters a non-exported BroadcastReceiver for managed-profile availability/unlock intents; requests managed-profile quiet mode via UserManager on API 28+; performs serialized LauncherApps/PackageManager/UserManager Binder queries on Dispatchers.IO; invalidates IconLoader on package events; launches activities/shortcuts.
  */
 package id.sanja.launcher.data
 
@@ -205,6 +205,22 @@ class AppRepository(
         return workUsers.any { workUser ->
             runCatching { um.isQuietModeEnabled(workUser) }.getOrDefault(false)
         }
+    }
+
+    fun setWorkProfilePaused(paused: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val um = userManager ?: return false
+        val workUsers = workProfiles()
+        if (workUsers.isEmpty()) return false
+        var anySuccess = false
+        for (workUser in workUsers) {
+            val changed = runCatching { um.requestQuietModeEnabled(paused, workUser) }.getOrDefault(false)
+            if (changed) anySuccess = true
+        }
+        if (anySuccess) {
+            reload()
+        }
+        return anySuccess
     }
 
     fun reload() {

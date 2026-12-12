@@ -1,9 +1,9 @@
 # Header Doc:
-# - Purpose: GitHub Actions workflow to build, test, lint, and publish signed release APKs to GitHub Releases on version tags or manual dispatch.
+# - Purpose: GitHub Actions workflow to test, lint, build, and publish dual signed release APKs (full and lite editions) to GitHub Releases on version tags or manual dispatch.
 # - Used by: GitHub Actions on tag pushes (`v*`) or manual `workflow_dispatch`.
 # - Dependencies: actions/checkout@v4, actions/setup-java@v4, gradle/actions/setup-gradle@v4 (Gradle 8.14.8), softprops/action-gh-release@v2, Android SDK 36, optional GitHub Actions signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
-# - Public entries: Job `release-apk` (unit tests, lintDebug, assembleRelease, GitHub Release upload).
-# - Side effects: Creates/updates a GitHub Release on `rizkysanjaya/gomzen-launcher` with the built release APK attached.
+# - Public entries: Job `release-apk` (testFullDebugUnitTest, testLiteDebugUnitTest, lintFullDebug, lintLiteDebug, assembleFullRelease, assembleLiteRelease, dual-APK GitHub Release upload).
+# - Side effects: Creates/updates a GitHub Release on `rizkysanjaya/gomzen-launcher` with both `full` and `lite` release APKs attached and edition notes in the release body.
 
 name: Release APK
 
@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v0.1-beta)'
+        description: 'Release tag name (e.g. v0.3-beta)'
         required: true
-        default: 'v0.1-beta'
+        default: 'v0.3-beta'
 
 permissions:
   contents: write
@@ -57,19 +57,19 @@ jobs:
             echo "::warning::KEYSTORE_BASE64 secret not set; falling back to ephemeral debug signing."
           fi
 
-      - name: Run tests, lint, and build release APK
+      - name: Run tests, lint, and build release APKs
         working-directory: launcher
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon --console=plain testDebugUnitTest lintDebug assembleRelease
+        run: gradle --no-daemon --console=plain testFullDebugUnitTest testLiteDebugUnitTest lintFullDebug lintLiteDebug assembleFullRelease assembleLiteRelease
 
       - name: Clean up decoded keystore
         if: always()
         run: rm -f "${RUNNER_TEMP}/release.jks"
 
-      - name: Prepare versioned release APK
+      - name: Prepare versioned release APKs
         id: meta
         run: |
           TAG_NAME="${{ github.event.inputs.tag || github.ref_name }}"
@@ -78,17 +78,20 @@ jobs:
             VERSION_NAME="$TAG_NAME"
           fi
           SAFE_VER="$(echo "$VERSION_NAME" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9._-')"
-          APK_OUT="launcher-${SAFE_VER}.apk"
-          cp launcher/app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          APK_FULL="launcher-${SAFE_VER}-full.apk"
+          APK_LITE="launcher-${SAFE_VER}-lite.apk"
+          cp launcher/app/build/outputs/apk/full/release/app-full-release.apk "$APK_FULL"
+          cp launcher/app/build/outputs/apk/lite/release/app-lite-release.apk "$APK_LITE"
           IS_PRERELEASE="false"
           if echo "$TAG_NAME $VERSION_NAME" | grep -Eiq 'alpha|beta|rc'; then
             IS_PRERELEASE="true"
           fi
           echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "title=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "apk=$APK_OUT" >> "$GITHUB_OUTPUT"
+          echo "apk_full=$APK_FULL" >> "$GITHUB_OUTPUT"
+          echo "apk_lite=$APK_LITE" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK_OUT"
+          ls -lh "$APK_FULL" "$APK_LITE"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -97,4 +100,10 @@ jobs:
           name: ${{ steps.meta.outputs.title }}
           prerelease: ${{ steps.meta.outputs.prerelease }}
           generate_release_notes: true
-          files: ${{ steps.meta.outputs.apk }}
+          body: |
+            ### Editions
+            - **`full` (`${{ steps.meta.outputs.apk_full }}`)**: All features enabled, including double-tap/swipe gestures (Accessibility Service) and media/notification previews (Notification Listener Service).
+            - **`lite` (`${{ steps.meta.outputs.apk_lite }}`)**: Sideload-safe build without Accessibility or Notification Listener services to avoid Play Protect fraud blocks. Uses the same package ID so you can switch editions smoothly.
+          files: |
+            ${{ steps.meta.outputs.apk_full }}
+            ${{ steps.meta.outputs.apk_lite }}

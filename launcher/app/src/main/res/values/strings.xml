@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather, media player, gestures, backup/restore, first-run onboarding, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, OnboardingSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Purpose: Core UI strings for home, clock/weather (including localized condition labels and local fallback), work profile UI, media player, gestures, backup/restore, first-run onboarding, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, OnboardingSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, WeatherRepository, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, backup_*, onboarding_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, backup_*, onboarding_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, profile_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
 - Side effects: None.
 -->
 <resources>
@@ -113,6 +113,16 @@ Header Doc:
     <string name="weather_city_not_found">City not found. Try another name.</string>
     <string name="weather_fetch_failed">Could not load weather. Check connection.</string>
     <string name="weather_gps_unavailable">Current location unavailable. Enter a city instead.</string>
+    <string name="weather_cond_clear">Clear sky</string>
+    <string name="weather_cond_partly_cloudy">Partly cloudy</string>
+    <string name="weather_cond_foggy">Foggy</string>
+    <string name="weather_cond_drizzle">Drizzle</string>
+    <string name="weather_cond_rain">Rain</string>
+    <string name="weather_cond_snow">Snow</string>
+    <string name="weather_cond_showers">Showers</string>
+    <string name="weather_cond_thunderstorm">Thunderstorm</string>
+    <string name="weather_cond_cloudy">Cloudy</string>
+    <string name="weather_local_fallback">Local</string>
 
     <string name="media_listener_label">Media Player Access</string>
     <string name="media_prev_desc">Previous track</string>
@@ -231,4 +241,10 @@ Header Doc:
     <string name="onboarding_tip_overview_body">Long-press blank space to add Left/Right spaces, reorder pages, or change wallpaper.</string>
     <string name="onboarding_tip_folder_title">Swipe right for pop-up folders</string>
     <string name="onboarding_tip_folder_body">Long-press any favorite to group related apps into a quick pop-up folder.</string>
+
+    <string name="profile_personal">Personal</string>
+    <string name="profile_work">Work</string>
+    <string name="profile_work_paused">Work apps paused</string>
+    <string name="profile_work_pause">Pause work</string>
+    <string name="profile_work_resume">Turn on work</string>
 </resources>

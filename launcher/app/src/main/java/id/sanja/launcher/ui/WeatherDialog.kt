@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: System Light/Dark Niagara-style weather detail card and location picker modal dialogs with scrollable content and cancellable async jobs.
+ * - Purpose: System Light/Dark Niagara-style weather detail card (with localized condition labels) and location picker modal dialogs with scrollable content and cancellable async jobs.
  * - Used by: HomeActivity (on inline weather chip click or Settings weather location action).
  * - Dependencies: WeatherRepository, WeatherSnapshot, WeatherIconDrawable, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
  * - Public entries: WeatherDialog (showDetails, showLocationPicker).
@@ -91,7 +91,7 @@ object WeatherDialog {
             }
         }
         val conditionTv = TextView(context).apply {
-            text = WeatherRepository.conditionLabel(snapshot.weatherCode)
+            text = WeatherRepository.conditionLabel(context, snapshot.weatherCode)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = LauncherFonts.ui(context)
             setTextColor(ui.onSurface)

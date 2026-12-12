@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Pure surface mode, row list, and alphabet wave entry builders for Home and All Apps (sorting '#' after 'Z', with optional self-package exclusion).
- * - Used by: HomeActivity, HomeAdapter, AlphabetWaveView.
+ * - Purpose: Pure surface mode, profile filter, row list, and alphabet wave entry builders for Home and All Apps (sorting '#' after 'Z', with optional self-package exclusion and personal/work profile filtering).
+ * - Used by: HomeActivity, HomeAdapter, AlphabetWaveView, WorkProfileFilterTest.
  * - Dependencies: AppRepository.InstalledApp, CustomWidgetItem, sectionOf(), sectionSortKey(), foldForSearch().
- * - Public entries: SurfaceMode, ListRow (TopPadding, ClockHeader, MediaPlayer, CustomWidget, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
+ * - Public entries: SurfaceMode, ProfileFilter, ListRow (TopPadding, ClockHeader, MediaPlayer, CustomWidget, SectionHeader, AppRow, EmptyFavoritesHint), WaveKind, WaveEntry, buildHomeRows, buildAllAppsRows.
  * - Side effects: None (pure functions).
  */
 package id.sanja.launcher.model
@@ -18,6 +18,12 @@ enum class SurfaceMode {
     HOME,
     ALL_APPS,
     SEARCH,
+}
+
+enum class ProfileFilter {
+    ALL,
+    PERSONAL,
+    WORK,
 }
 
 sealed interface ListRow {
@@ -105,11 +111,17 @@ fun buildAllAppsRows(
     hiddenKeys: Set<String>,
     favoriteKeys: Set<String>,
     excludePackage: String? = null,
+    profileFilter: ProfileFilter = ProfileFilter.ALL,
 ): Pair<List<ListRow>, List<WaveEntry>> {
     val visible = apps
         .filter { app ->
             app.key !in hiddenKeys &&
-                (excludePackage == null || app.component.packageName != excludePackage)
+                (excludePackage == null || app.component.packageName != excludePackage) &&
+                when (profileFilter) {
+                    ProfileFilter.ALL -> true
+                    ProfileFilter.PERSONAL -> !app.isWorkProfile
+                    ProfileFilter.WORK -> app.isWorkProfile
+                }
         }
         .sortedWith(
             compareBy(

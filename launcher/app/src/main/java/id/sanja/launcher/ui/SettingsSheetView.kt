@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, Search shortcut, API-gated lock toggle, and drag-down dismissal.
+ * - Purpose: System Light/Dark Niagara settings bottom sheet with grouped tonal cards, custom switches, vector icons, Search shortcut, BuildConfig flavor gating for restricted services (Media/Gestures), API-gated lock toggle, and drag-down dismissal.
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
- * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
+ * - Dependencies: BuildConfig, AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateViewportSize, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates Media Player rows and Gestures card behind BuildConfig.ENABLE_RESTRICTED_SERVICES and double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -23,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import id.sanja.launcher.BuildConfig
 import id.sanja.launcher.R
 import id.sanja.launcher.data.AppRepository
 import id.sanja.launcher.data.IconLoader
@@ -363,60 +364,64 @@ class SettingsSheetView(
                 ) { callbacks.onGrantCalendarAccess() },
             )
         }
-        featuresCard.addView(
-            buildSwitchRow(
-                icon = NiagaraIcons.Kind.MEDIA,
-                label = context.getString(R.string.settings_show_media_player),
-                checked = state.showMediaPlayer,
-                ui = ui,
-            ) { callbacks.onToggleShowMediaPlayer(it) },
-        )
-        if (state.showMediaPlayer && !state.hasMediaAccess) {
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES) {
             featuresCard.addView(
-                NiagaraChrome.buildActionRow(
-                    context,
-                    NiagaraIcons.Kind.MEDIA,
-                    context.getString(R.string.settings_media_grant_access),
-                    ui,
-                    accented = true,
-                ) { callbacks.onGrantMediaAccess() },
+                buildSwitchRow(
+                    icon = NiagaraIcons.Kind.MEDIA,
+                    label = context.getString(R.string.settings_show_media_player),
+                    checked = state.showMediaPlayer,
+                    ui = ui,
+                ) { callbacks.onToggleShowMediaPlayer(it) },
             )
+            if (state.showMediaPlayer && !state.hasMediaAccess) {
+                featuresCard.addView(
+                    NiagaraChrome.buildActionRow(
+                        context,
+                        NiagaraIcons.Kind.MEDIA,
+                        context.getString(R.string.settings_media_grant_access),
+                        ui,
+                        accented = true,
+                    ) { callbacks.onGrantMediaAccess() },
+                )
+            }
         }
         body.addView(featuresCard, sectionCardLp())
 
         // Gestures section card
-        val gesturesCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_gestures_section))
-        val supportsDoubleTapLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-        if (supportsDoubleTapLock) {
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES) {
+            val gesturesCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_gestures_section))
+            val supportsDoubleTapLock = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            if (supportsDoubleTapLock) {
+                gesturesCard.addView(
+                    buildSwitchRow(
+                        icon = NiagaraIcons.Kind.LOCK,
+                        label = context.getString(R.string.settings_double_tap_lock),
+                        checked = state.doubleTapToLock,
+                        ui = ui,
+                    ) { callbacks.onToggleDoubleTapLock(it) },
+                )
+            }
             gesturesCard.addView(
                 buildSwitchRow(
-                    icon = NiagaraIcons.Kind.LOCK,
-                    label = context.getString(R.string.settings_double_tap_lock),
-                    checked = state.doubleTapToLock,
+                    icon = NiagaraIcons.Kind.SWIPE_DOWN,
+                    label = context.getString(R.string.settings_swipe_down_status_bar),
+                    checked = state.swipeDownStatusBar,
                     ui = ui,
-                ) { callbacks.onToggleDoubleTapLock(it) },
+                ) { callbacks.onToggleSwipeDownStatusBar(it) },
             )
+            if (((supportsDoubleTapLock && state.doubleTapToLock) || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
+                gesturesCard.addView(
+                    NiagaraChrome.buildActionRow(
+                        context,
+                        NiagaraIcons.Kind.SETTINGS,
+                        context.getString(R.string.settings_enable_accessibility),
+                        ui,
+                        accented = true,
+                    ) { callbacks.onOpenAccessibilitySettings() },
+                )
+            }
+            body.addView(gesturesCard, sectionCardLp())
         }
-        gesturesCard.addView(
-            buildSwitchRow(
-                icon = NiagaraIcons.Kind.SWIPE_DOWN,
-                label = context.getString(R.string.settings_swipe_down_status_bar),
-                checked = state.swipeDownStatusBar,
-                ui = ui,
-            ) { callbacks.onToggleSwipeDownStatusBar(it) },
-        )
-        if (((supportsDoubleTapLock && state.doubleTapToLock) || state.swipeDownStatusBar) && !state.hasAccessibilityAccess) {
-            gesturesCard.addView(
-                NiagaraChrome.buildActionRow(
-                    context,
-                    NiagaraIcons.Kind.SETTINGS,
-                    context.getString(R.string.settings_enable_accessibility),
-                    ui,
-                    accented = true,
-                ) { callbacks.onOpenAccessibilitySettings() },
-            )
-        }
-        body.addView(gesturesCard, sectionCardLp())
 
         // Hidden apps section card
         val hiddenCard = NiagaraChrome.buildSectionCard(context, ui, context.getString(R.string.settings_hidden_apps))

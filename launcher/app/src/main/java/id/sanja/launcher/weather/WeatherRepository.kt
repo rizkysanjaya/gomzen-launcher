@@ -1,9 +1,9 @@
 /*
  * Header Doc:
- * - Purpose: Fetches and caches lightweight weather forecasts via Open-Meteo using serialized requests, bounded HTTPS reads, and device location or manual city search.
+ * - Purpose: Fetches and caches lightweight weather forecasts via Open-Meteo using serialized requests, bounded HTTPS reads, locale-aware geocoding, localized condition/fallback labels, and device location or manual city search.
  * - Used by: LauncherApp (Koin), HomeActivity, HomeAdapter, WeatherDialog, LauncherPrefs, WeatherRepositoryTest.
- * - Dependencies: LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines, kotlinx.coroutines.CoroutineDispatcher, kotlinx.coroutines.sync.Mutex.
- * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (optional clockMs/httpFetcher/ioDispatcher test seams; weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, clearCache, toDisplayTemp, formatTemp, formatTempWithUnit, conditionLabel).
+ * - Dependencies: id.sanja.launcher.R, LauncherPrefs, LocationManager, Geocoder, Open-Meteo HTTPS APIs, kotlinx.coroutines, kotlinx.coroutines.CoroutineDispatcher, kotlinx.coroutines.sync.Mutex.
+ * - Public entries: WeatherLocation, WeatherSnapshot, WeatherRepository (optional clockMs/httpFetcher/ioDispatcher test seams; weather, isLoading, hasLocationPermission, refreshIfStale, setManualCity, useDeviceLocation, clearCache, toDisplayTemp, formatTemp, formatTempWithUnit, conditionLabel(weatherCode), conditionLabel(context, weatherCode)).
  * - Side effects: Performs bounded HTTPS network calls on ioDispatcher (default Dispatchers.IO, or injected httpFetcher), reads coarse location / Geocoder with timeouts, persists location and cached weather in LauncherPrefs.
  */
 package id.sanja.launcher.weather
@@ -19,6 +19,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import id.sanja.launcher.R
 import id.sanja.launcher.data.LauncherPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -147,8 +148,9 @@ class WeatherRepository(
             _isLoading.value = true
             try {
                 val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                val language = Locale.getDefault().language.ifBlank { "en" }
                 val geoJson = httpGet(
-                    "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json",
+                    "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=$language&format=json",
                 )
                 val results = JSONObject(geoJson).optJSONArray("results")
                 if (results == null || results.length() == 0) {
@@ -289,7 +291,8 @@ class WeatherRepository(
     }
 
     private suspend fun reverseGeocodeCity(lat: Double, lon: Double): String {
-        if (!Geocoder.isPresent()) return DEFAULT_LOCAL_NAME
+        val localFallback = context.getString(R.string.weather_local_fallback)
+        if (!Geocoder.isPresent()) return localFallback
         val geocoder = Geocoder(context, Locale.getDefault())
         val address: Address? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
@@ -320,7 +323,7 @@ class WeatherRepository(
         return address?.locality?.takeIf { it.isNotBlank() }
             ?: address?.subAdminArea?.takeIf { it.isNotBlank() }
             ?: address?.adminArea?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_LOCAL_NAME
+            ?: localFallback
     }
 
     private fun fetchForecast(lat: Double, lon: Double, cityName: String): WeatherSnapshot {
@@ -406,7 +409,6 @@ class WeatherRepository(
         private const val LOCATION_TIMEOUT_MS = 6_000L
         private const val GEOCODER_TIMEOUT_MS = 3_000L
         private const val MAX_RESPONSE_BYTES = 512 * 1024
-        private const val DEFAULT_LOCAL_NAME = "Local"
 
         fun toDisplayTemp(tempC: Double, useFahrenheit: Boolean): Int {
             if (!tempC.isFinite()) return 0
@@ -433,6 +435,21 @@ class WeatherRepository(
             85, 86 -> "Snow showers"
             in 95..99 -> "Thunderstorm"
             else -> "Cloudy"
+        }
+
+        fun conditionLabel(context: Context, weatherCode: Int): String {
+            val resId = when (weatherCode) {
+                0, 1 -> R.string.weather_cond_clear
+                2 -> R.string.weather_cond_partly_cloudy
+                45, 48 -> R.string.weather_cond_foggy
+                in 51..57 -> R.string.weather_cond_drizzle
+                in 61..67 -> R.string.weather_cond_rain
+                in 71..77, 85, 86 -> R.string.weather_cond_snow
+                in 80..82 -> R.string.weather_cond_showers
+                in 95..99 -> R.string.weather_cond_thunderstorm
+                else -> R.string.weather_cond_cloudy
+            }
+            return context.getString(resId)
         }
     }
 }

@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, beta v0.2 release versioning, persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
- * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/assembleRelease/testDebugUnitTest/lintDebug tasks.
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, beta v0.3 versioning, full/lite product flavors (edition dimension with BuildConfig.ENABLE_RESTRICTED_SERVICES), persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), dev.sh (assembleFullDebug), CI (testFullDebugUnitTest, testLiteDebugUnitTest, lintFullDebug, lintLiteDebug, assembleFullRelease, assembleLiteRelease).
  * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, optional launcher/keystore.properties or KEYSTORE_* env vars, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
- * - Public entries: android{}, kotlin{}, dependencies{}, configurations.all resolutionStrategy.
- * - Side effects: Enables R8 minification, resource shrinking, and persistent release signing (with debug fallback when unconfigured); pins androidx.core and androidx.core-ktx to 1.17.0 across all configurations; enables lint abortOnError and unit test Android resources.
+ * - Public entries: android{} (defaultConfig, buildFeatures, flavorDimensions, productFlavors[full, lite], signingConfigs, buildTypes, testOptions, lint), kotlin{}, dependencies{}, configurations.all resolutionStrategy.
+ * - Side effects: Generates BuildConfig fields per flavor, enables R8 minification/resource shrinking and persistent release signing (with debug fallback when unconfigured), pins androidx.core/core-ktx to 1.17.0, enables lint abortOnError and unit test Android resources.
  */
 import java.io.File
 import java.io.FileInputStream
@@ -46,8 +46,25 @@ android {
         applicationId = "id.sanja.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "beta v0.2"
+        versionCode = 3
+        versionName = "beta v0.3"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "ENABLE_RESTRICTED_SERVICES", "true")
+        }
+        create("lite") {
+            dimension = "edition"
+            versionNameSuffix = "-lite"
+            buildConfigField("boolean", "ENABLE_RESTRICTED_SERVICES", "false")
+        }
     }
 
     signingConfigs {

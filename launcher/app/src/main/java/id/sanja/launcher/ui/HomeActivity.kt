@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package), pull-down Status Bar & double-tap lock gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package, with floating Personal/Work profile switcher & pause control bar), BuildConfig flavor-gated Media/Accessibility gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState, HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
+ * - Dependencies: BuildConfig, AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState (ProfileFilter), HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
  * - Public entries: HomeActivity (onCreate, onSaveInstanceState, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, starts/stops media, weather, calendar agenda, and Koin-injected AppWidgetHost listening, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, gates media listener and accessibility gestures behind BuildConfig.ENABLE_RESTRICTED_SERVICES, starts/stops media (full flavor), weather, calendar agenda, and Koin-injected AppWidgetHost listening, controls managed work profile quiet mode and All-Apps personal/work filtering via floating workProfileBar, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
  */
 package id.sanja.launcher.ui
 
@@ -27,11 +27,14 @@ import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +50,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import id.sanja.launcher.BuildConfig
 import id.sanja.launcher.R
 import id.sanja.launcher.calendar.CalendarRepository
 import id.sanja.launcher.data.AppRepository
@@ -68,6 +72,7 @@ import id.sanja.launcher.model.IconShape
 import id.sanja.launcher.model.IconStyleConfig
 import id.sanja.launcher.model.ListRow
 import id.sanja.launcher.model.PlacementMode
+import id.sanja.launcher.model.ProfileFilter
 import id.sanja.launcher.model.SpaceItem
 import id.sanja.launcher.model.SpacePageConfig
 import id.sanja.launcher.model.SpaceSide
@@ -104,6 +109,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private lateinit var workspacePager: HomeWorkspacePager
     private lateinit var homePageContainer: FrameLayout
     private lateinit var list: RecyclerView
+    private lateinit var workProfileBar: LinearLayout
     private lateinit var wave: AlphabetWaveView
     private lateinit var pullIndicator: PullConfirmIndicatorView
     private lateinit var workspaceOverview: WorkspaceOverviewView
@@ -135,6 +141,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var waveEntries: List<WaveEntry> = emptyList()
     private var currentMode: SurfaceMode = SurfaceMode.HOME
     private var preSearchMode: SurfaceMode = SurfaceMode.HOME
+    private var activeProfileFilter: ProfileFilter = ProfileFilter.ALL
     private var lastMediaVisible: Boolean = false
     private var homeLayoutCache: HomeLayoutConfig = HomeLayoutConfig()
     private var topBarInset: Int = 0
@@ -277,7 +284,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             weatherSnapshot = { weatherRepository.weather.value },
             weatherLoading = { weatherRepository.isLoading.value },
             useFahrenheit = { prefs.useFahrenheit() },
-            mediaState = { mediaRepository.state.value },
+            mediaState = { if (BuildConfig.ENABLE_RESTRICTED_SERVICES) mediaRepository.state.value else null },
             onClockClick = ::openClock,
             onDateClick = ::openCalendar,
             onClockLongClick = ::openWidgetMenu,
@@ -344,13 +351,15 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                         homeAdapter.refreshClock()
                     }
                 }
-                launch {
-                    mediaRepository.state.collect { state ->
-                        val nowVisible = state != null && prefs.showMediaPlayer()
-                        if (nowVisible != lastMediaVisible) {
-                            rebuildLists()
-                        } else if (nowVisible) {
-                            homeAdapter.refreshMedia()
+                if (BuildConfig.ENABLE_RESTRICTED_SERVICES) {
+                    launch {
+                        mediaRepository.state.collect { state ->
+                            val nowVisible = state != null && prefs.showMediaPlayer()
+                            if (nowVisible != lastMediaVisible) {
+                                rebuildLists()
+                            } else if (nowVisible) {
+                                homeAdapter.refreshMedia()
+                            }
                         }
                     }
                 }
@@ -434,10 +443,14 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
     override fun onResume() {
         super.onResume()
-        if (prefs.showMediaPlayer()) mediaRepository.refresh()
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.showMediaPlayer()) mediaRepository.refresh()
         if (prefs.showWeather()) weatherRepository.refreshIfStale()
         if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
         applyThemeAndBars()
+        if (::list.isInitialized) {
+            applyListPadding()
+            updateWorkProfileBar()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -489,7 +502,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         ContextCompat.registerReceiver(this, clockReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         repository.start()
-        if (prefs.showMediaPlayer()) mediaRepository.start()
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.showMediaPlayer()) mediaRepository.start()
         widgetHostManager.startListening()
     }
 
@@ -502,7 +515,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         if (::pullIndicator.isInitialized) pullIndicator.hideImmediately()
         repository.stop()
-        mediaRepository.stop()
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES) mediaRepository.stop()
         widgetHostManager.stopListening()
         super.onStop()
     }
@@ -541,8 +554,8 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         gestureController = HomeGestureController(
             context = this,
             isHomeMode = { currentMode == SurfaceMode.HOME },
-            isDoubleTapLockEnabled = { prefs.doubleTapToLock() },
-            isSwipeDownStatusBarEnabled = { prefs.swipeDownStatusBar() },
+            isDoubleTapLockEnabled = { BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.doubleTapToLock() },
+            isSwipeDownStatusBarEnabled = { BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.swipeDownStatusBar() },
             onPullProgress = { action, progress, armed ->
                 pullIndicator.updatePull(action, progress, armed)
             },
@@ -766,12 +779,26 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             )
         }
 
+        workProfileBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            elevation = dpFloat(6)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            )
+        }
+
         homePageContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(list)
+            addView(workProfileBar)
             addView(wave)
         }
 
@@ -885,6 +912,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun applyListPadding() {
+        if (!::list.isInitialized) return
         val baseLeftPx: Int
         val baseRightPx: Int
         if (currentMode == SurfaceMode.HOME) {
@@ -907,12 +935,139 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             leftPx = baseLeftPx
             rightPx = baseRightPx
         }
+        val showWorkBar = currentMode == SurfaceMode.ALL_APPS && repository.hasWorkProfile()
+        val extraTopPx = if (showWorkBar) dp(WORK_PROFILE_BAR_CLEARANCE_DP) else 0
+        if (::workProfileBar.isInitialized) {
+            val lp = workProfileBar.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                val targetTop = topBarInset + dp(8)
+                val targetEnd = maxOf(rightPx, dp(Tokens.WAVE_WIDTH_DP + 8))
+                if (lp.topMargin != targetTop || lp.marginStart != leftPx || lp.marginEnd != targetEnd) {
+                    lp.topMargin = targetTop
+                    lp.marginStart = leftPx
+                    lp.marginEnd = targetEnd
+                    workProfileBar.layoutParams = lp
+                }
+            }
+        }
         list.updatePadding(
             left = leftPx,
             right = rightPx,
-            top = topBarInset,
+            top = topBarInset + extraTopPx,
             bottom = bottomBarInset + dp(24),
         )
+    }
+
+    private fun updateWorkProfileBar() {
+        if (!::workProfileBar.isInitialized) return
+        val shouldShow = currentMode == SurfaceMode.ALL_APPS && repository.hasWorkProfile()
+        if (!shouldShow) {
+            workProfileBar.visibility = View.GONE
+            return
+        }
+        val ui = wallpaperTheme.palette.ui
+        val isWorkPaused = repository.isWorkProfilePaused()
+        workProfileBar.background = NiagaraChrome.surfaceCardDrawable(ui, 999, this)
+        workProfileBar.removeAllViews()
+
+        val personalSelected = activeProfileFilter != ProfileFilter.WORK
+        val workSelected = activeProfileFilter == ProfileFilter.WORK
+
+        workProfileBar.addView(
+            buildWorkProfilePill(
+                label = getString(R.string.profile_personal),
+                selected = personalSelected,
+                ui = ui,
+            ) {
+                if (activeProfileFilter != ProfileFilter.PERSONAL) {
+                    activeProfileFilter = ProfileFilter.PERSONAL
+                    rebuildLists()
+                    layoutManager.scrollToPositionWithOffset(0, 0)
+                }
+            },
+        )
+
+        workProfileBar.addView(
+            buildWorkProfilePill(
+                label = getString(R.string.profile_work),
+                selected = workSelected,
+                ui = ui,
+                marginStartDp = 4,
+                contentDesc = if (isWorkPaused) getString(R.string.profile_work_paused) else null,
+            ) {
+                if (activeProfileFilter != ProfileFilter.WORK) {
+                    activeProfileFilter = ProfileFilter.WORK
+                    rebuildLists()
+                    layoutManager.scrollToPositionWithOffset(0, 0)
+                }
+            },
+        )
+
+        if (workSelected) {
+            val toggleLabel = getString(
+                if (isWorkPaused) R.string.profile_work_resume else R.string.profile_work_pause,
+            )
+            workProfileBar.addView(
+                buildWorkProfilePill(
+                    label = toggleLabel,
+                    selected = isWorkPaused,
+                    ui = ui,
+                    marginStartDp = 6,
+                    chipFillWhenUnselected = true,
+                ) {
+                    repository.setWorkProfilePaused(!isWorkPaused)
+                    updateWorkProfileBar()
+                },
+            )
+        }
+
+        workProfileBar.visibility = View.VISIBLE
+    }
+
+    private fun buildWorkProfilePill(
+        label: String,
+        selected: Boolean,
+        ui: UiTheme.Palette,
+        marginStartDp: Int = 0,
+        chipFillWhenUnselected: Boolean = false,
+        contentDesc: String? = null,
+        onClick: () -> Unit,
+    ): TextView {
+        val fill = when {
+            selected -> ui.accentContainer
+            chipFillWhenUnselected -> ui.surfaceChip
+            else -> Color.TRANSPARENT
+        }
+        val fg = if (selected) ui.accent else ui.onSurface
+        return TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = LauncherFonts.ui(this@HomeActivity)
+            setTextColor(fg)
+            setSingleLine(true)
+            isClickable = true
+            isFocusable = true
+            isSelected = selected
+            if (contentDesc != null) {
+                contentDescription = contentDesc
+            }
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = NiagaraChrome.ripplePill(
+                fillColor = fill,
+                rippleColor = ui.ripple,
+                radiusPx = dpFloat(999),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, dp(2)),
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (marginStartDp > 0) marginStart = dp(marginStartDp)
+            }
+            setOnClickListener { onClick() }
+            NiagaraMotion.attachPressScale(this, 0.95f)
+        }
     }
 
     private fun applyThemeAndBars(config: Configuration? = null) {
@@ -930,6 +1085,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         wave.applyPalette(p)
         pullIndicator.applyPalette(p)
+        if (::workProfileBar.isInitialized) updateWorkProfileBar()
         if (::homeAdapter.isInitialized) homeAdapter.notifyDataSetChanged()
         if (::searchOverlay.isInitialized) searchOverlay.applyTheme(p.ui)
         if (::moveWidgetOverlay.isInitialized && moveWidgetOverlay.isOpen) moveWidgetOverlay.applyLiveTheme(p)
@@ -1016,7 +1172,9 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
         val favKeySet = favApps.mapTo(HashSet()) { it.key }
 
-        val showMedia = prefs.showMediaPlayer() && mediaRepository.state.value != null
+        val showMedia = BuildConfig.ENABLE_RESTRICTED_SERVICES &&
+            prefs.showMediaPlayer() &&
+            mediaRepository.state.value != null
         lastMediaVisible = showMedia
         val storedWidgets = prefs.customWidgets()
         val (validWidgets, invalidWidgets) = storedWidgets.partition {
@@ -1031,15 +1189,24 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             showMediaPlayer = showMedia,
             customWidgets = validWidgets,
         )
+        val hasWork = repository.hasWorkProfile()
+        if (!hasWork) {
+            activeProfileFilter = ProfileFilter.ALL
+        } else if (activeProfileFilter == ProfileFilter.ALL) {
+            activeProfileFilter = ProfileFilter.PERSONAL
+        }
         val (directoryRows, entries) = buildAllAppsRows(
             apps = allApps,
             hiddenKeys = hiddenKeys,
             favoriteKeys = favKeySet,
             excludePackage = packageName,
+            profileFilter = activeProfileFilter,
         )
         allAppsRows = directoryRows
         waveEntries = entries
         wave.submit(entries)
+        applyListPadding()
+        updateWorkProfileBar()
 
         if (currentMode == SurfaceMode.HOME) {
             homeAdapter.submit(homeRows, homeMode = true)
@@ -1057,7 +1224,24 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         if (newMode == SurfaceMode.HOME && ::searchOverlay.isInitialized && searchOverlay.isOpen) {
             searchOverlay.close()
         }
+        val hasWork = repository.hasWorkProfile()
+        if (newMode == SurfaceMode.HOME) {
+            val defaultFilter = if (hasWork) ProfileFilter.PERSONAL else ProfileFilter.ALL
+            if (activeProfileFilter != defaultFilter) {
+                activeProfileFilter = defaultFilter
+                rebuildLists()
+            }
+        } else if (newMode == SurfaceMode.ALL_APPS) {
+            if (hasWork && activeProfileFilter == ProfileFilter.ALL) {
+                activeProfileFilter = ProfileFilter.PERSONAL
+                rebuildLists()
+            } else if (!hasWork && activeProfileFilter != ProfileFilter.ALL) {
+                activeProfileFilter = ProfileFilter.ALL
+                rebuildLists()
+            }
+        }
         applyListPadding()
+        updateWorkProfileBar()
         wave.setActiveMode(newMode)
         workspacePager.animate().cancel()
         workspacePager.alpha = 1f
@@ -1099,6 +1283,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             preSearchMode = currentMode
         }
         currentMode = SurfaceMode.SEARCH
+        if (::workProfileBar.isInitialized) workProfileBar.visibility = View.GONE
         wave.hideImmediately()
         workspacePager.animate().cancel()
         list.animate().cancel()
@@ -1353,11 +1538,11 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             showWeather = prefs.showWeather(),
             weatherLocationLabel = currentWeatherLocationLabel(),
             useFahrenheit = prefs.useFahrenheit(),
-            showMediaPlayer = prefs.showMediaPlayer(),
-            hasMediaAccess = mediaRepository.isAccessGranted(),
-            doubleTapToLock = prefs.doubleTapToLock(),
-            swipeDownStatusBar = prefs.swipeDownStatusBar(),
-            hasAccessibilityAccess = LauncherAccessibilityService.isEnabled(this),
+            showMediaPlayer = BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.showMediaPlayer(),
+            hasMediaAccess = BuildConfig.ENABLE_RESTRICTED_SERVICES && mediaRepository.isAccessGranted(),
+            doubleTapToLock = BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.doubleTapToLock(),
+            swipeDownStatusBar = BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.swipeDownStatusBar(),
+            hasAccessibilityAccess = BuildConfig.ENABLE_RESTRICTED_SERVICES && LauncherAccessibilityService.isEnabled(this),
             palette = wallpaperTheme.palette,
             showCalendarAgenda = prefs.showCalendarAgenda(),
             hasCalendarAccess = calendarRepository.hasCalendarPermission(),
@@ -1642,7 +1827,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             config = page,
             iconLoader = iconLoader,
             widgetHostManager = widgetHostManager,
-            isDoubleTapLockEnabled = { prefs.doubleTapToLock() },
+            isDoubleTapLockEnabled = { BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.doubleTapToLock() },
             callbacks = spaceCallbacks,
         ).apply {
             updateInsets(topBarInset, bottomBarInset)
@@ -2011,12 +2196,14 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun lockScreen() {
+        if (!BuildConfig.ENABLE_RESTRICTED_SERVICES) return
         if (!LauncherAccessibilityService.lockScreen()) {
             openAccessibilitySettingsWithHint()
         }
     }
 
     private fun openStatusBar() {
+        if (!BuildConfig.ENABLE_RESTRICTED_SERVICES) return
         if (!LauncherAccessibilityService.expandStatusBar(this)) {
             openAccessibilitySettingsWithHint()
         }
@@ -2135,7 +2322,9 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
                 searchOverlay.updateApps(allApps.filter { it.key !in prefs.hidden() }, customLabelsCache)
                 if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
                 if (prefs.showWeather()) weatherRepository.refreshIfStale()
-                if (prefs.showMediaPlayer()) mediaRepository.start() else mediaRepository.stop()
+                if (BuildConfig.ENABLE_RESTRICTED_SERVICES) {
+                    if (prefs.showMediaPlayer()) mediaRepository.start() else mediaRepository.stop()
+                }
                 if (::settingsSheet.isInitialized && settingsSheet.isOpen) refreshSettingsSheet()
                 Toast.makeText(
                     this@HomeActivity,
@@ -2285,6 +2474,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onToggleShowMediaPlayer(show: Boolean) {
+            if (!BuildConfig.ENABLE_RESTRICTED_SERVICES) return
             prefs.setShowMediaPlayer(show)
             if (show) {
                 mediaRepository.start()
@@ -2298,6 +2488,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         }
 
         override fun onGrantMediaAccess() {
+            if (!BuildConfig.ENABLE_RESTRICTED_SERVICES) return
             runCatching {
                 startActivity(
                     Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
@@ -2394,7 +2585,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         weatherRepository.clearCache()
         if (prefs.showWeather()) weatherRepository.refreshIfStale()
         if (prefs.showCalendarAgenda()) calendarRepository.refresh() else calendarRepository.clear()
-        if (prefs.showMediaPlayer()) mediaRepository.start()
+        if (BuildConfig.ENABLE_RESTRICTED_SERVICES && prefs.showMediaPlayer()) mediaRepository.start()
         rebuildLists()
         rebuildWorkspacePages()
         searchOverlay.updateApps(allApps, customLabelsCache)
@@ -2616,5 +2807,6 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         const val HOME_PAGE_KEY = "__niagara_home__"
         const val DEFAULT_BACKUP_FILENAME = "launcher-backup.json"
         const val MAX_BACKUP_BYTES = 2 * 1024 * 1024
+        const val WORK_PROFILE_BAR_CLEARANCE_DP = 62
     }
 }

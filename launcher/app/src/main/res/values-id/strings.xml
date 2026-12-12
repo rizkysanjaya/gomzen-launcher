@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Header Doc:
+- Purpose: Indonesian (id) localization for all launcher UI strings covering home, clock/weather, work profile, media player, gestures, backup/restore, onboarding, confirmation/disclosure dialogs, move-widget and icon style customization, spaces, overview, search, app popup actions, and settings.
+- Used by: Android resource resolver when device locale is Indonesian (id/in) across all launcher views, dialogs, WeatherRepository, and AndroidManifest labels.
+- Dependencies: launcher/app/src/main/res/values/strings.xml (mirrors every key and format placeholder verbatim).
+- Public entries: Complete Indonesian translations for all string resources defined in values/strings.xml.
+- Side effects: None.
+-->
+<resources>
+    <string name="app_name">Launcher</string>
+    <string name="search_apps_hint">Cari aplikasi</string>
+    <string name="search_empty">Tidak ada aplikasi yang cocok</string>
+    <string name="recently_installed">Baru dipasang</string>
+    <string name="search_clear_desc">Hapus pencarian</string>
+    <string name="search_menu_desc">Pengaturan launcher</string>
+
+    <string name="action_add_favorite">Tambahkan ke favorit</string>
+    <string name="action_remove_favorite">Hapus dari favorit</string>
+    <string name="action_move_up">Geser ke atas di favorit</string>
+    <string name="action_move_down">Geser ke bawah di favorit</string>
+    <string name="action_hide_app">Sembunyikan dari daftar aplikasi</string>
+    <string name="action_unhide_app">Tampilkan kembali aplikasi</string>
+    <string name="action_app_info">Info aplikasi</string>
+    <string name="action_uninstall">Hapus pemasangan</string>
+    <string name="action_rename">Ubah nama</string>
+    <string name="action_edit_popup_folder">Edit folder pop-up</string>
+    <string name="rename_title">Ubah nama aplikasi</string>
+    <string name="rename_hint">Nama aplikasi</string>
+    <string name="rename_original_fmt">Asli: %1$s</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_reset">Atur ulang</string>
+
+    <string name="settings_title">Pengaturan launcher</string>
+    <string name="settings_default_home">Jadikan aplikasi beranda bawaan</string>
+    <string name="settings_move_widget">Pindahkan widget</string>
+    <string name="settings_hide_fav_labels">Sembunyikan nama aplikasi favorit</string>
+    <string name="settings_clock_style">Gaya jam</string>
+    <string name="settings_app_font">Font nama aplikasi</string>
+    <string name="settings_app_icon_size">Ukuran ikon aplikasi</string>
+    <string name="settings_icon_style">Tampilan ikon</string>
+    <string name="icon_shape_label">Bentuk ikon</string>
+    <string name="icon_shape_system">Sistem</string>
+    <string name="icon_shape_circle">Lingkaran</string>
+    <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_rounded">Sudut membulat</string>
+    <string name="icon_shape_teardrop">Tetes air</string>
+    <string name="icon_themed_label">Ikon bertema Material You</string>
+    <string name="icon_pack_section">Paket ikon</string>
+    <string name="icon_pack_system">Bawaan sistem</string>
+    <string name="icon_pack_none_installed">Pasang paket ikon ADW / Nova / Lawnchair untuk menyesuaikan ikon</string>
+    <string name="clock_style_inline">Sebaris</string>
+    <string name="clock_style_stacked">Bertumpuk</string>
+    <string name="clock_style_12h">12 jam</string>
+    <string name="clock_style_24h">24 jam</string>
+    <string name="clock_style_size">Ukuran</string>
+    <string name="font_picker_search_hint">Cari font</string>
+    <string name="font_picker_empty">Tidak ada font yang cocok</string>
+    <string name="settings_24h_clock">Gunakan jam 24 jam</string>
+    <string name="settings_show_weather">Tampilkan cuaca</string>
+    <string name="settings_weather_location">Lokasi cuaca</string>
+    <string name="settings_weather_location_auto">Lokasi saat ini</string>
+    <string name="settings_weather_location_unset">Ketuk untuk mengatur</string>
+    <string name="settings_weather_fahrenheit">Gunakan Fahrenheit (°F)</string>
+    <string name="settings_show_calendar_agenda">Tampilkan agenda kalender</string>
+    <string name="settings_calendar_grant_access">Izinkan akses kalender</string>
+    <string name="settings_show_media_player">Tampilkan pemutar media</string>
+    <string name="settings_media_grant_access">Izinkan akses notifikasi untuk media</string>
+    <string name="settings_gestures_section">Gestur</string>
+    <string name="settings_double_tap_lock">Ketuk dua kali area kosong untuk mengunci</string>
+    <string name="settings_swipe_down_status_bar">Geser ke bawah untuk membuka bilah status</string>
+    <string name="settings_enable_accessibility">Aktifkan layanan aksesibilitas untuk gestur</string>
+    <string name="accessibility_service_label">Gestur Launcher</string>
+    <string name="accessibility_service_desc">Memungkinkan ketuk dua kali untuk mengunci layar dan geser ke bawah untuk membuka panel notifikasi. Tidak membaca konten layar.</string>
+    <string name="gesture_accessibility_required">Aktifkan Gestur Launcher di pengaturan Aksesibilitas</string>
+    <string name="pull_status_bar_desc">Tarik ke bawah untuk bilah status</string>
+    <string name="pull_status_bar_armed_desc">Lepaskan untuk membuka bilah status</string>
+    <string name="widget_menu_title">Tata letak beranda</string>
+    <string name="move_widget_tab_align">Perataan</string>
+    <string name="move_widget_tab_clock">Jam</string>
+    <string name="move_widget_tab_spacing">Jarak</string>
+    <string name="move_widget_tab_margin">Margin</string>
+    <string name="move_widget_clock_label">Jam</string>
+    <string name="move_widget_apps_label">Aplikasi</string>
+    <string name="move_widget_icons_label">Ikon</string>
+    <string name="move_widget_rows_label">Baris</string>
+    <string name="move_widget_align_left">Kiri</string>
+    <string name="move_widget_align_center">Tengah</string>
+    <string name="move_widget_align_right">Kanan</string>
+    <string name="move_widget_done">Selesai</string>
+    <string name="move_widget_handle_top_desc">Seret untuk memindahkan widget</string>
+    <string name="move_widget_handle_bottom_desc">Seret untuk mengatur jarak di bawah widget</string>
+    <string name="move_widget_reset_handle_desc">Atur ulang posisi</string>
+    <string name="settings_manage_favorites">Favorit</string>
+    <string name="settings_hidden_apps">Aplikasi tersembunyi</string>
+    <string name="settings_no_hidden">Tidak ada aplikasi tersembunyi</string>
+    <string name="settings_reset">Atur ulang ke bawaan</string>
+
+    <string name="weather_set_prompt">Atur cuaca</string>
+    <string name="weather_loading">Memperbarui…</string>
+    <string name="weather_feels_like_fmt">Terasa seperti %1$s</string>
+    <string name="weather_high_low_fmt">T: %1$s  R: %2$s</string>
+    <string name="weather_updated_just_now">Baru saja diperbarui</string>
+    <string name="weather_updated_min_fmt">Diperbarui %1$d menit lalu</string>
+    <string name="weather_updated_hr_fmt">Diperbarui %1$d jam lalu</string>
+    <string name="weather_action_location">Lokasi</string>
+    <string name="weather_action_refresh">Segarkan</string>
+    <string name="weather_action_close">Tutup</string>
+    <string name="weather_location_title">Lokasi cuaca</string>
+    <string name="weather_city_hint">Nama kota (mis. Jakarta, Tokyo)</string>
+    <string name="weather_use_gps">Gunakan lokasi saat ini</string>
+    <string name="weather_city_not_found">Kota tidak ditemukan. Coba nama lain.</string>
+    <string name="weather_fetch_failed">Gagal memuat cuaca. Periksa koneksi.</string>
+    <string name="weather_gps_unavailable">Lokasi saat ini tidak tersedia. Masukkan nama kota.</string>
+    <string name="weather_cond_clear">Cerah</string>
+    <string name="weather_cond_partly_cloudy">Cerah berawan</string>
+    <string name="weather_cond_foggy">Berkabut</string>
+    <string name="weather_cond_drizzle">Gerimis</string>
+    <string name="weather_cond_rain">Hujan</string>
+    <string name="weather_cond_snow">Salju</string>
+    <string name="weather_cond_showers">Hujan lokal</string>
+    <string name="weather_cond_thunderstorm">Badai petir</string>
+    <string name="weather_cond_cloudy">Berawan</string>
+    <string name="weather_local_fallback">Lokal</string>
+
+    <string name="media_listener_label">Akses Pemutar Media</string>
+    <string name="media_prev_desc">Lagu sebelumnya</string>
+    <string name="media_play_desc">Putar</string>
+    <string name="media_pause_desc">Jeda</string>
+    <string name="media_next_desc">Lagu berikutnya</string>
+    <string name="media_unknown_track">Memutar media</string>
+
+    <string name="empty_favorites_hint">Geser alfabet di sisi kanan untuk menjelajahi aplikasi</string>
+    <string name="popup_shortcuts_header">Pintasan</string>
+    <string name="popup_folder_header">Folder pop-up</string>
+    <string name="folder_picker_title_fmt">Pop-up untuk %1$s</string>
+    <string name="folder_picker_search_hint">Cari aplikasi untuk ditambahkan</string>
+    <string name="folder_picker_done">Selesai</string>
+    <string name="folder_picker_count_fmt">%1$d dipilih</string>
+    <string name="agenda_all_day">Sepanjang hari</string>
+    <string name="agenda_now">Sekarang</string>
+
+    <string name="action_add_widget">Tambah widget kustom</string>
+    <string name="action_change_wallpaper">Ganti wallpaper</string>
+    <string name="widget_picker_title">Tambah widget</string>
+    <string name="widget_picker_search_hint">Cari aplikasi atau widget</string>
+    <string name="widget_picker_loading">Memuat widget…</string>
+    <string name="widget_picker_empty">Tidak ada widget yang cocok</string>
+    <string name="widget_picker_count_fmt">%1$d widget</string>
+    <string name="widget_picker_count_one">1 widget</string>
+    <string name="widget_menu_item_title">Widget kustom</string>
+    <string name="widget_action_resize">Ubah ukuran widget</string>
+    <string name="widget_action_move_up">Pindahkan widget ke atas</string>
+    <string name="widget_action_move_down">Pindahkan widget ke bawah</string>
+    <string name="widget_action_remove">Hapus widget</string>
+    <string name="widget_resize_title">Tinggi widget</string>
+    <string name="widget_resize_dp_fmt">%1$d dp</string>
+    <string name="widget_bind_failed">Gagal menambahkan widget</string>
+
+    <string name="action_add_space_left">Tambah ruang di kiri</string>
+    <string name="action_add_space_right">Tambah ruang di kanan</string>
+    <string name="space_title_left">Ruang kiri</string>
+    <string name="space_title_right">Ruang kanan</string>
+    <string name="space_action_add_app">Tambah ikon aplikasi</string>
+    <string name="space_action_add_widget">Tambah widget</string>
+    <string name="space_action_mode_snap">Mode: Pas ke grid</string>
+    <string name="space_action_mode_freeform">Mode: Bebas</string>
+    <string name="space_action_grid_fmt">Ukuran grid: %1$d\u00D7%2$d</string>
+    <string name="space_action_remove_space">Hapus ruang</string>
+    <string name="space_item_move_resize">Pindah / Ubah ukuran</string>
+    <string name="space_item_show_label">Tampilkan label</string>
+    <string name="space_item_hide_label">Sembunyikan label</string>
+    <string name="space_item_remove">Hapus</string>
+    <string name="space_drop_remove">Hapus</string>
+    <string name="space_edit_hint_snap">Seret untuk memindahkan atau mengubah ukuran \u00B7 Pas ke grid</string>
+    <string name="space_edit_hint_freeform">Seret untuk memindahkan atau mengubah ukuran \u00B7 Bebas</string>
+    <string name="app_picker_title">Tambah aplikasi</string>
+    <string name="app_picker_search_hint">Cari aplikasi</string>
+    <string name="app_picker_empty">Tidak ada aplikasi yang cocok</string>
+
+    <string name="space_grid_dialog_title">Ukuran grid</string>
+    <string name="space_grid_columns">Kolom</string>
+    <string name="space_grid_rows">Baris</string>
+    <string name="space_grid_dec_cols_desc">Kurangi kolom</string>
+    <string name="space_grid_inc_cols_desc">Tambah kolom</string>
+    <string name="space_grid_dec_rows_desc">Kurangi baris</string>
+    <string name="space_grid_inc_rows_desc">Tambah baris</string>
+
+    <string name="overview_home_label">Beranda</string>
+    <string name="overview_space_label">Ruang</string>
+    <string name="overview_add_left">Tambah kiri</string>
+    <string name="overview_add_right">Tambah kanan</string>
+    <string name="overview_dock_move">Tata letak</string>
+    <string name="overview_dock_apps">Aplikasi</string>
+    <string name="overview_dock_widgets">Widget</string>
+    <string name="overview_dock_snap">Grid</string>
+    <string name="overview_dock_freeform">Bebas</string>
+    <string name="overview_dock_grid_fmt">Grid %1$d\u00D7%2$d</string>
+    <string name="overview_dock_wallpaper">Wallpaper</string>
+    <string name="overview_dock_settings">Pengaturan</string>
+    <string name="overview_remove_space_desc">Hapus ruang</string>
+    <string name="overview_home_badge_desc">Layar beranda utama</string>
+    <string name="overview_card_desc_fmt">Kartu halaman: %1$s</string>
+
+    <string name="confirm_reset_title">Atur ulang launcher?</string>
+    <string name="confirm_reset_message">Tindakan ini menghapus favorit, nama kustom, ruang, widget, dan preferensi tata letak kembali ke bawaan.</string>
+    <string name="confirm_reset_action">Atur ulang</string>
+    <string name="confirm_remove_space_title">Hapus ruang?</string>
+    <string name="confirm_remove_space_message">Hapus halaman ruang ini beserta ikon dan widget di dalamnya?</string>
+    <string name="confirm_remove_space_action">Hapus</string>
+    <string name="a11y_disclosure_title">Aktifkan layanan gestur</string>
+    <string name="a11y_disclosure_message">Gestur Launcher menggunakan Layanan Aksesibilitas Android hanya untuk mengunci layar saat ketuk dua kali dan membuka panel notifikasi saat geser ke bawah. Layanan ini tidak pernah membaca, mengumpulkan, atau membagikan konten layar apa pun.</string>
+    <string name="a11y_disclosure_continue">Buka pengaturan</string>
+    <string name="action_close_desc">Tutup</string>
+    <string name="action_clear_search_desc">Hapus pencarian</string>
+    <string name="alphabet_wave_desc">Indeks alfabet — ketuk untuk menjelajahi semua aplikasi</string>
+    <string name="settings_search_apps">Cari aplikasi</string>
+
+    <string name="settings_backup_section">Cadangkan &amp; pulihkan</string>
+    <string name="settings_export_backup">Ekspor cadangan (JSON)</string>
+    <string name="settings_import_backup">Impor cadangan (JSON)</string>
+    <string name="backup_export_success">Cadangan diekspor</string>
+    <string name="backup_export_failed">Gagal mengekspor cadangan</string>
+    <string name="backup_import_success_fmt">Dipulihkan %1$d favorit, %2$d ruang, %3$d folder pop-up</string>
+    <string name="backup_import_failed">File cadangan tidak valid</string>
+
+    <string name="onboarding_skip">Lewati</string>
+    <string name="onboarding_next">Lanjut</string>
+    <string name="onboarding_back">Kembali</string>
+    <string name="onboarding_finish">Mulai</string>
+    <string name="onboarding_welcome_title">Selamat datang di Launcher</string>
+    <string name="onboarding_welcome_body">Layar beranda yang tenang dan nyaman dipakai satu tangan, berfokus pada favorit, ruang kustom, dan tipografi pilihan Anda.</string>
+    <string name="onboarding_set_default_btn">Jadikan aplikasi beranda bawaan</string>
+    <string name="onboarding_favorites_title">Pilih aplikasi favorit</string>
+    <string name="onboarding_favorites_subtitle">Pilih aplikasi yang paling sering Anda buka. Anda dapat mengubahnya kapan saja.</string>
+    <string name="onboarding_gestures_title">Gestur cepat</string>
+    <string name="onboarding_tip_wave_title">Semua aplikasi di tepi kanan</string>
+    <string name="onboarding_tip_wave_body">Ketuk atau geser di sepanjang tepi kanan untuk menjelajahi aplikasi menurut huruf atau membuka Pencarian.</string>
+    <string name="onboarding_tip_overview_title">Tahan area kosong untuk menyesuaikan</string>
+    <string name="onboarding_tip_overview_body">Tekan lama area kosong untuk menambah ruang Kiri/Kanan, mengatur ulang halaman, atau mengganti wallpaper.</string>
+    <string name="onboarding_tip_folder_title">Geser ke kanan untuk folder pop-up</string>
+    <string name="onboarding_tip_folder_body">Tekan lama aplikasi favorit mana pun untuk mengelompokkan aplikasi terkait ke dalam folder pop-up cepat.</string>
+
+    <string name="profile_personal">Pribadi</string>
+    <string name="profile_work">Kerja</string>
+    <string name="profile_work_paused">Aplikasi kerja dijeda</string>
+    <string name="profile_work_pause">Jeda kerja</string>
+    <string name="profile_work_resume">Aktifkan kerja</string>
+</resources>

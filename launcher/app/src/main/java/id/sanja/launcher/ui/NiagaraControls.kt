@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Custom hand-crafted Niagara UI widgets and chrome builders (zero stock Switch/SeekBar/Dialog chrome) with TalkBack accessibility semantics.
- * - Used by: SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, ConfirmDialog, pickers, dialogs, and overview.
- * - Dependencies: UiTheme, UiDimensions, LauncherFonts, NiagaraIcons, NiagaraMotion, android.graphics.*, android.os.Bundle, android.view.*, android.view.accessibility.*, android.widget.*.
+ * - Purpose: Custom hand-crafted Niagara UI widgets and chrome builders (zero stock Switch/SeekBar/Dialog chrome) with TalkBack accessibility semantics and crisp D-pad/keyboard focus rings.
+ * - Used by: HomeActivity, SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, ConfirmDialog, pickers, dialogs, and overview.
+ * - Dependencies: UiTheme, UiDimensions, LauncherFonts, NiagaraIcons, NiagaraMotion, android.content.res.Resources, android.graphics.*, android.os.Bundle, android.util.StateSet, android.view.*, android.view.accessibility.*, android.widget.*.
  * - Public entries: NiagaraSwitchView, NiagaraSliderView, NiagaraChrome.
- * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach), exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
+ * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach), renders focus rings on keyboard/D-pad focus for switches/sliders/ripple pills, exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
  */
 package id.sanja.launcher.ui
 
@@ -12,14 +12,18 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.util.StateSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -44,8 +48,10 @@ class NiagaraSwitchView(context: Context) : View(context) {
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trackRect = RectF()
+    private val focusRect = RectF()
 
     init {
         isClickable = true
@@ -95,6 +101,11 @@ class NiagaraSwitchView(context: Context) : View(context) {
         }
     }
 
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        invalidate()
+    }
+
     override fun onDetachedFromWindow() {
         animator?.cancel()
         animator = null
@@ -142,6 +153,21 @@ class NiagaraSwitchView(context: Context) : View(context) {
         val onThumbColor = theme.onAccent
         thumbPaint.color = blendColor(offThumbColor, onThumbColor, progress)
         canvas.drawCircle(cx, cy, r, thumbPaint)
+
+        if (isFocused) {
+            val ringStroke = 2f * d
+            val inset = ringStroke / 2f
+            focusRect.set(
+                (left - 1.5f * d).coerceAtLeast(inset),
+                (top - 1.5f * d).coerceAtLeast(inset),
+                (left + trackW + 1.5f * d).coerceAtMost(width - inset),
+                (top + trackH + 1.5f * d).coerceAtMost(height - inset),
+            )
+            focusPaint.strokeWidth = ringStroke
+            focusPaint.color = theme.accent
+            val focusRadius = focusRect.height() / 2f
+            canvas.drawRoundRect(focusRect, focusRadius, focusRadius, focusPaint)
+        }
     }
 
     private fun blendColor(from: Int, to: Int, t: Float): Int {
@@ -175,8 +201,10 @@ class NiagaraSliderView(context: Context) : View(context) {
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val trackRect = RectF()
     private val activeRect = RectF()
+    private val focusRect = RectF()
 
     init {
         isFocusable = true
@@ -275,6 +303,26 @@ class NiagaraSliderView(context: Context) : View(context) {
         thumbRingPaint.strokeWidth = 2f * d
         thumbRingPaint.color = theme.onAccent
         canvas.drawCircle(thumbX, cy, thumbR * 0.45f, thumbRingPaint)
+
+        if (isFocused) {
+            val ringStroke = 2f * d
+            val inset = ringStroke / 2f + 1f * d
+            focusRect.set(
+                inset,
+                inset,
+                (width - inset).coerceAtLeast(inset),
+                (height - inset).coerceAtLeast(inset),
+            )
+            focusPaint.strokeWidth = ringStroke
+            focusPaint.color = theme.accent
+            val focusRadius = (height / 2f).coerceAtMost(14f * d)
+            canvas.drawRoundRect(focusRect, focusRadius, focusRadius, focusPaint)
+        }
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        invalidate()
     }
 
     override fun onDetachedFromWindow() {
@@ -367,25 +415,64 @@ object NiagaraChrome {
         }
     }
 
+    private const val DEFAULT_FOCUS_RING_COLOR = 0xFF6EA8FE.toInt()
+
     fun ripplePill(
         fillColor: Int,
         rippleColor: Int,
         radiusPx: Float,
         strokeColor: Int = Color.TRANSPARENT,
         strokeWidthPx: Int = 0,
+        focusColor: Int = Color.TRANSPARENT,
+        focusStrokeWidthPx: Int = 0,
     ): RippleDrawable {
-        val shape = GradientDrawable().apply {
+        val baseShape = GradientDrawable().apply {
             setColor(fillColor)
             cornerRadius = radiusPx
             if (strokeColor != Color.TRANSPARENT && strokeWidthPx > 0) {
                 setStroke(strokeWidthPx, strokeColor)
             }
         }
+        val resolvedFocusColor = when {
+            focusColor != Color.TRANSPARENT -> focusColor
+            Color.alpha(rippleColor) > 0 -> Color.argb(
+                0xE6,
+                Color.red(rippleColor),
+                Color.green(rippleColor),
+                Color.blue(rippleColor),
+            )
+            else -> DEFAULT_FOCUS_RING_COLOR
+        }
+        val resolvedFocusStrokePx = if (focusStrokeWidthPx > 0) {
+            focusStrokeWidthPx
+        } else {
+            val density = runCatching { Resources.getSystem().displayMetrics.density }.getOrDefault(1f)
+            (2f * density).roundToInt().coerceAtLeast(2)
+        }
+        val focusedFill = if (Color.alpha(fillColor) == 0) {
+            Color.argb(
+                0x22,
+                Color.red(resolvedFocusColor),
+                Color.green(resolvedFocusColor),
+                Color.blue(resolvedFocusColor),
+            )
+        } else {
+            fillColor
+        }
+        val focusedShape = GradientDrawable().apply {
+            setColor(focusedFill)
+            cornerRadius = radiusPx
+            setStroke(resolvedFocusStrokePx, resolvedFocusColor)
+        }
+        val content = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focusedShape)
+            addState(StateSet.WILD_CARD, baseShape)
+        }
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = radiusPx
         }
-        return RippleDrawable(ColorStateList.valueOf(rippleColor), shape, mask)
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
     }
 
     fun buildDragHandle(ctx: Context, ui: UiTheme.Palette): View = View(ctx).apply {
@@ -413,7 +500,13 @@ object NiagaraChrome {
         val btn = FrameLayout(ctx).apply {
             isClickable = true
             isFocusable = true
-            background = ripplePill(ui.surfaceChip, ui.ripple, sizePx / 2f)
+            background = ripplePill(
+                fillColor = ui.surfaceChip,
+                rippleColor = ui.ripple,
+                radiusPx = sizePx / 2f,
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, dp(ctx, 2)),
+            )
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             addView(
                 ImageView(ctx).apply {
@@ -455,7 +548,13 @@ object NiagaraChrome {
             val hPad = dp(ctx, 16)
             val vPad = dp(ctx, 10)
             setPadding(hPad, vPad, hPad, vPad)
-            background = ripplePill(fill, ui.ripple, dp(ctx, 999).toFloat())
+            background = ripplePill(
+                fillColor = fill,
+                rippleColor = ui.ripple,
+                radiusPx = dp(ctx, 999).toFloat(),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, dp(ctx, 2)),
+            )
             if (icon != null) {
                 addView(
                     ImageView(ctx).apply {
@@ -508,7 +607,13 @@ object NiagaraChrome {
             isClickable = true
             isFocusable = true
             setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10))
-            background = ripplePill(Color.TRANSPARENT, ui.ripple, dp(ctx, 16).toFloat())
+            background = ripplePill(
+                fillColor = Color.TRANSPARENT,
+                rippleColor = ui.ripple,
+                radiusPx = dp(ctx, 16).toFloat(),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, dp(ctx, 2)),
+            )
             addView(
                 FrameLayout(ctx).apply {
                     background = GradientDrawable().apply {

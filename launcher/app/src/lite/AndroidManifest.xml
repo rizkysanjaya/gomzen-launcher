@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Lite flavor manifest overlay that removes restricted system-bound services (NotificationListenerService and AccessibilityService) to produce a sideload-safe APK free from Play Protect fraud blocks.
+  - Used by: Android Manifest Merger when building the `lite` product flavor (assembleLiteDebug / assembleLiteRelease / testLiteDebugUnitTest).
+  - Dependencies: launcher/app/src/main/AndroidManifest.xml, Android manifest merger tools namespace.
+  - Public entries: tools:node="remove" overrides for .media.MediaNotificationListener and .gesture.LauncherAccessibilityService.
+  - Side effects: Strips both service declarations (and their intent filters/metadata) from the merged lite APK manifest while preserving the shared applicationId.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <service
+            android:name=".media.MediaNotificationListener"
+            tools:node="remove" />
+
+        <service
+            android:name=".gesture.LauncherAccessibilityService"
+            tools:node="remove" />
+    </application>
+</manifest>

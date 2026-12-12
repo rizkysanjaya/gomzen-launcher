@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Fast dev loop for id.sanja.launcher on Windows (git-bash)
-# Usage:
-#   ./dev.sh emu      -> launch the launcher_api36 emulator window
-#   ./dev.sh deploy   -> build debug APK, install on emulator, open HomeActivity
-#   ./dev.sh home     -> set id.sanja.launcher as default HOME on emulator
-#   ./dev.sh shot     -> capture screenshot to ./screen.png
+# Header Doc:
+# - Purpose: Fast local development helper for id.sanja.launcher on Windows (git-bash) to launch the emulator, build/deploy the fullDebug APK, set default HOME, and capture screenshots.
+# - Used by: Local developers running ./dev.sh {emu|deploy|home|shot} from launcher/.
+# - Dependencies: Gradle 8.14.8 (assembleFullDebug), Android SDK adb/emulator, AVD launcher_api36, launcher/app/build.gradle.kts.
+# - Public entries: Subcommands emu, deploy (default), home, shot.
+# - Side effects: Starts Android emulator, builds app-full-debug.apk, installs/launches APK via adb, updates default HOME activity, or writes launcher/screen.png.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -16,7 +16,7 @@ export ANDROID_AVD_HOME="C:/Users/sanja/AppData/Local/Android/avd"
 GRADLE="$LOCALAPPDATA/gradle-dist/gradle-8.14.8/bin/gradle.bat"
 ADB="K:/Android/Sdk/platform-tools/adb.exe"
 EMU="K:/Android/Sdk/emulator/emulator.exe"
-APK="$DIR/app/build/outputs/apk/debug/app-debug.apk"
+APK="$DIR/app/build/outputs/apk/full/debug/app-full-debug.apk"
 AVD="launcher_api36"
 
 case "${1:-deploy}" in
@@ -26,7 +26,7 @@ case "${1:-deploy}" in
     ;;
   deploy)
     cd "$DIR"
-    "$GRADLE" --no-daemon --console=plain assembleDebug
+    "$GRADLE" --no-daemon --console=plain assembleFullDebug
     "$ADB" install -r "$APK"
     "$ADB" shell am start -n id.sanja.launcher/.ui.HomeActivity
     ;;
