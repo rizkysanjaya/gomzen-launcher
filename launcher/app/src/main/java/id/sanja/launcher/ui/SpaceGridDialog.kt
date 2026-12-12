@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: System Light/Dark Niagara-style scrollable dialog allowing custom selection of Space grid Columns and Rows.
+ * - Purpose: System Light/Dark Niagara-style scrollable dialog allowing custom selection of Space grid Columns and Rows with min/max disabled stepper feedback.
  * - Used by: HomeActivity (from WidgetMenuView / WorkspaceOverviewView Space Grid size action).
- * - Dependencies: SpacePageConfig, Tokens, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: SpacePageConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: SpaceGridDialog.show.
- * - Side effects: Displays a modal Dialog, invokes onSave(cols, rows) on save, and notifies onDismiss callback.
+ * - Side effects: Displays a modal Dialog, disables and dims +/- stepper controls at min/max bounds, invokes onSave(cols, rows) on save, and notifies onDismiss callback.
  */
 package id.sanja.launcher.ui
 
@@ -27,6 +27,13 @@ private fun Context.dp(value: Number): Int =
     (value.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 
 object SpaceGridDialog {
+
+    private data class StepperRowViews(
+        val row: LinearLayout,
+        val decBtn: View,
+        val valueView: TextView,
+        val incBtn: View,
+    )
 
     fun show(
         context: Context,
@@ -62,11 +69,29 @@ object SpaceGridDialog {
         section.setPadding(context.dp(14), context.dp(8), context.dp(12), context.dp(8))
 
         lateinit var colsValueView: TextView
+        lateinit var colsDecBtn: View
+        lateinit var colsIncBtn: View
         lateinit var rowsValueView: TextView
+        lateinit var rowsDecBtn: View
+        lateinit var rowsIncBtn: View
 
-        fun refreshLabels() {
+        fun syncCounts() {
             colsValueView.text = cols.toString()
             rowsValueView.text = rows.toString()
+
+            val canDecCols = cols > SpacePageConfig.MIN_GRID_COLS
+            val canIncCols = cols < SpacePageConfig.MAX_GRID_COLS
+            colsDecBtn.isEnabled = canDecCols
+            colsDecBtn.alpha = if (canDecCols) 1f else 0.35f
+            colsIncBtn.isEnabled = canIncCols
+            colsIncBtn.alpha = if (canIncCols) 1f else 0.35f
+
+            val canDecRows = rows > SpacePageConfig.MIN_GRID_ROWS
+            val canIncRows = rows < SpacePageConfig.MAX_GRID_ROWS
+            rowsDecBtn.isEnabled = canDecRows
+            rowsDecBtn.alpha = if (canDecRows) 1f else 0.35f
+            rowsIncBtn.isEnabled = canIncRows
+            rowsIncBtn.alpha = if (canIncRows) 1f else 0.35f
         }
 
         fun buildStepperRow(
@@ -75,7 +100,7 @@ object SpaceGridDialog {
             incDescRes: Int,
             onDec: () -> Unit,
             onInc: () -> Unit,
-        ): Pair<LinearLayout, TextView> {
+        ): StepperRowViews {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -90,7 +115,7 @@ object SpaceGridDialog {
             }
             val decBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.MINUS, ui, 36, 16) {
                 onDec()
-                refreshLabels()
+                syncCounts()
             }.apply {
                 contentDescription = context.getString(decDescRes)
             }
@@ -103,7 +128,7 @@ object SpaceGridDialog {
             }
             val incBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.PLUS, ui, 36, 16) {
                 onInc()
-                refreshLabels()
+                syncCounts()
             }.apply {
                 contentDescription = context.getString(incDescRes)
             }
@@ -111,18 +136,20 @@ object SpaceGridDialog {
             row.addView(decBtn)
             row.addView(valueView)
             row.addView(incBtn)
-            return row to valueView
+            return StepperRowViews(row, decBtn, valueView, incBtn)
         }
 
-        val (colsRow, colsVal) = buildStepperRow(
+        val colsStepper = buildStepperRow(
             labelRes = R.string.space_grid_columns,
             decDescRes = R.string.space_grid_dec_cols_desc,
             incDescRes = R.string.space_grid_inc_cols_desc,
             onDec = { cols = (cols - 1).coerceAtLeast(SpacePageConfig.MIN_GRID_COLS) },
             onInc = { cols = (cols + 1).coerceAtMost(SpacePageConfig.MAX_GRID_COLS) },
         )
-        colsValueView = colsVal
-        section.addView(colsRow)
+        colsDecBtn = colsStepper.decBtn
+        colsValueView = colsStepper.valueView
+        colsIncBtn = colsStepper.incBtn
+        section.addView(colsStepper.row)
 
         section.addView(View(context).apply {
             setBackgroundColor(ui.divider)
@@ -132,17 +159,19 @@ object SpaceGridDialog {
             }
         })
 
-        val (rowsRow, rowsVal) = buildStepperRow(
+        val rowsStepper = buildStepperRow(
             labelRes = R.string.space_grid_rows,
             decDescRes = R.string.space_grid_dec_rows_desc,
             incDescRes = R.string.space_grid_inc_rows_desc,
             onDec = { rows = (rows - 1).coerceAtLeast(SpacePageConfig.MIN_GRID_ROWS) },
             onInc = { rows = (rows + 1).coerceAtMost(SpacePageConfig.MAX_GRID_ROWS) },
         )
-        rowsValueView = rowsVal
-        section.addView(rowsRow)
+        rowsDecBtn = rowsStepper.decBtn
+        rowsValueView = rowsStepper.valueView
+        rowsIncBtn = rowsStepper.incBtn
+        section.addView(rowsStepper.row)
         card.addView(section)
-        refreshLabels()
+        syncCounts()
 
         val actions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -162,7 +191,7 @@ object SpaceGridDialog {
         ) {
             cols = SpacePageConfig.DEFAULT_GRID_COLS
             rows = SpacePageConfig.DEFAULT_GRID_ROWS
-            refreshLabels()
+            syncCounts()
         }
         val spacer = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)

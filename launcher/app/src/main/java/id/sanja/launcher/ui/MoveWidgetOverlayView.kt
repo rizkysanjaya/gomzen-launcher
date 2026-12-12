@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: Live Niagara Move Widget overlay (dual drag/reset handle bars) plus system-themed bottom free-layout pill with NiagaraSliderView (align, clock, icon & row spacing, margin).
+ * - Purpose: Live Niagara Move Widget overlay (dual drag/reset handle bars) plus system-themed bottom free-layout pill with stable-height tab content and NiagaraSliderView (align, clock, icon & row spacing, margin).
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
  * - Dependencies: HomeLayoutConfig, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: MoveWidgetOverlayView (Callbacks, isOpen, updateInsets, open, applyLiveTheme, repositionHandles, dismiss).
@@ -297,9 +297,20 @@ class MoveWidgetOverlayView(
             }
         })
 
+        val tabContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(106)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        controlsCard.addView(tabContent)
+
         when (activeTab) {
             Tab.ALIGN -> {
-                controlsCard.addView(
+                tabContent.addView(
                     buildAlignRow(
                         label = context.getString(R.string.move_widget_clock_label),
                         selected = currentConfig.clockAlign,
@@ -311,7 +322,7 @@ class MoveWidgetOverlayView(
                         rebuildControlsCard()
                     },
                 )
-                controlsCard.addView(
+                tabContent.addView(
                     buildAlignRow(
                         label = context.getString(R.string.move_widget_apps_label),
                         selected = currentConfig.appsAlign,
@@ -324,7 +335,7 @@ class MoveWidgetOverlayView(
                         rebuildControlsCard()
                     },
                 )
-                controlsCard.addView(
+                tabContent.addView(
                     NiagaraChrome.buildPillButton(
                         ctx = context,
                         label = context.getString(R.string.settings_app_font),
@@ -347,7 +358,7 @@ class MoveWidgetOverlayView(
             Tab.CLOCK -> {
                 val min = HomeLayoutConfig.MIN_CLOCK_TEXT_DP.toInt()
                 val max = HomeLayoutConfig.MAX_CLOCK_TEXT_DP.toInt()
-                controlsCard.addView(
+                tabContent.addView(
                     buildSliderRow(
                         valueDp = currentConfig.clockTextDp.roundToInt().coerceIn(min, max),
                         minDp = min,
@@ -358,7 +369,7 @@ class MoveWidgetOverlayView(
                         callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
-                controlsCard.addView(
+                tabContent.addView(
                     NiagaraChrome.buildPillButton(
                         ctx = context,
                         label = context.getString(R.string.settings_clock_style),
@@ -379,7 +390,7 @@ class MoveWidgetOverlayView(
             }
 
             Tab.SPACING -> {
-                controlsCard.addView(
+                tabContent.addView(
                     buildSliderRow(
                         label = context.getString(R.string.move_widget_icons_label),
                         valueDp = currentConfig.iconSizeDp,
@@ -391,7 +402,7 @@ class MoveWidgetOverlayView(
                         callbacks.onLayoutChanged(currentConfig, liveOnly = liveOnly)
                     },
                 )
-                controlsCard.addView(
+                tabContent.addView(
                     buildSliderRow(
                         label = context.getString(R.string.move_widget_rows_label),
                         valueDp = currentConfig.rowHeightDp,
@@ -407,7 +418,7 @@ class MoveWidgetOverlayView(
             }
 
             Tab.MARGIN -> {
-                controlsCard.addView(
+                tabContent.addView(
                     buildSliderRow(
                         valueDp = currentConfig.horizontalMarginDp,
                         minDp = HomeLayoutConfig.MIN_HORIZONTAL_MARGIN_DP,

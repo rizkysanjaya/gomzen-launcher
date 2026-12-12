@@ -10,6 +10,7 @@ Header Doc:
 <resources>
     <string name="app_name">Launcher</string>
     <string name="search_apps_hint">Search apps</string>
+    <string name="search_empty">No matching apps</string>
     <string name="recently_installed">Recently installed</string>
     <string name="search_clear_desc">Clear search</string>
     <string name="search_menu_desc">Launcher settings</string>
@@ -24,7 +25,7 @@ Header Doc:
     <string name="action_uninstall">Uninstall</string>
     <string name="action_rename">Rename</string>
     <string name="action_edit_popup_folder">Edit pop-up folder</string>
-    <string name="rename_title">Rename favorite</string>
+    <string name="rename_title">Rename app</string>
     <string name="rename_hint">App name</string>
     <string name="rename_original_fmt">Original: %1$s</string>
     <string name="action_save">Save</string>

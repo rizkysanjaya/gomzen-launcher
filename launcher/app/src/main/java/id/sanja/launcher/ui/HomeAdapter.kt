@@ -1,16 +1,17 @@
 /*
  * Header Doc:
- * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding + Clock/Date/Weather/Calendar Agenda using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing, inline notification dots/previews, pop-up folder chevron indicator, and swipe-right pop-up gesture) and All Apps.
+ * - Purpose: RecyclerView adapter rendering Niagara Home (long-pressable TopPadding with landscape height cap + Clock/locale-aware Date/Weather/Calendar Agenda using clock typeface + Media + Custom AppWidgets + mirrored Left/Right Favorites with dynamic app icon sizing, inline notification dots/previews, pop-up folder chevron indicator, and swipe-right pop-up gesture) and All Apps with custom app labels across both surfaces.
  * - Used by: HomeActivity, MoveWidgetOverlayView (live padding/gap updates), WidgetResizeBarView (live height updates).
  * - Dependencies: IconLoader, NotificationSummary, CalendarEvent, CalendarRepository, NiagaraIcons, WallpaperTheme, LauncherFonts, Tokens, ListRow, HomeLayoutConfig, CustomWidgetItem, WidgetHostManager, ClockView, WeatherIconDrawable, WeatherRepository, MediaPlayerRowView, MediaState.
  * - Public entries: HomeAdapter (submit, refreshClock, refreshMedia, refreshFavorites, updateLiveTopPaddingPx, updateLiveWidgetGapPx, updateLiveWidgetHeightPx, clockContentHeightPx, onViewRecycled).
- * - Side effects: Binds layout spacing/alignment/icons/text/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached date formatters, single-line ellipsized clock metadata, app-font empty hint, wide-screen label clamping, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
+ * - Side effects: Binds layout spacing/alignment/icons/custom labels/notification badges & previews/weather/calendar agenda/media/AppWidgets with cached locale-aware date formatters, landscape top-spacer capping, single-line ellipsized clock metadata, app-font empty hint, wide-screen label clamping, swipe-right pop-up gesture on Home favorites, shared press listener/interpolator, reused RippleDrawables, TalkBack content descriptions, and clean CustomWidgetHolder detachment on recycle.
  */
 package id.sanja.launcher.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -125,7 +126,9 @@ class HomeAdapter(
             cachedLocale = locale
             cachedTimeFormat24 = SimpleDateFormat("HH:mm", locale)
             cachedTimeFormat12 = SimpleDateFormat("h:mm", locale)
-            cachedDateFormat = SimpleDateFormat("EEE, MMM d", locale)
+            val datePattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
+                .ifBlank { "EEE, MMM d" }
+            cachedDateFormat = SimpleDateFormat(datePattern, locale)
         }
     }
 
@@ -829,8 +832,14 @@ class HomeAdapter(
         val p = theme()
         when (holder) {
             is TopPaddingHolder -> {
+                val ctx = holder.space.context
                 val hasMedia = isHomeMode && rows.any { it is ListRow.MediaPlayer }
-                val h = holder.space.context.dp(layoutConfig().effectiveTopPaddingDp(hasMedia))
+                val requestedPx = ctx.dp(layoutConfig().effectiveTopPaddingDp(hasMedia))
+                val h = if (ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    minOf(requestedPx, ctx.dp(LANDSCAPE_MAX_TOP_PADDING_DP))
+                } else {
+                    requestedPx
+                }
                 if (holder.space.layoutParams.height != h) {
                     holder.space.layoutParams.height = h
                     holder.space.requestLayout()
@@ -1041,7 +1050,7 @@ class HomeAdapter(
                 refs.label.gravity = textGravity
                 refs.preview.gravity = textGravity
 
-                val displayLabel = if (isHomeMode && item.isFavorite) favoriteLabel(app) else app.label
+                val displayLabel = favoriteLabel(app)
 
                 if (hideLabel) {
                     refs.textColumn.visibility = View.GONE
@@ -1190,5 +1199,6 @@ class HomeAdapter(
         const val TYPE_APP = 4
         const val TYPE_EMPTY_HINT = 5
         const val TYPE_CUSTOM_WIDGET = 6
+        const val LANDSCAPE_MAX_TOP_PADDING_DP = 40
     }
 }

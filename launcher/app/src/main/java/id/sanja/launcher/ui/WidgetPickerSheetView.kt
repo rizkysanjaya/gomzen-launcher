@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: Bottom-sheet AppWidget picker grouped by installed app with live search capsule, tonal cards, bounded LRU async widget preview rendering, TalkBack control labels, and lifecycle-safe executor cleanup.
  * - Used by: HomeActivity (opened from WidgetMenuView or SettingsSheetView).
- * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
+ * - Dependencies: WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: WidgetPickerSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, dismiss, applyLiveTheme, release).
  * - Side effects: Queries installed widget providers and renders preview bitmaps into a bounded 8 MB LruCache on lazily managed daemon executors; shuts down executors and evicts cache on detach/release; exposes close/clear accessibility descriptions; toggles soft keyboard.
  */
@@ -587,6 +587,7 @@ class WidgetPickerSheetView(
         }
         val count = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = LauncherFonts.ui(ctx)
         }
         textCol.addView(title)
         textCol.addView(count)

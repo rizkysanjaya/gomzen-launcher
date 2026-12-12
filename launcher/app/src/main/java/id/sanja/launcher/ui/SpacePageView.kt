@@ -4,13 +4,14 @@
  * - Used by: HomeActivity (inside HomeWorkspacePager).
  * - Dependencies: SpacePageModel, HomeLayoutConfig, AppRepository, IconLoader, WidgetHostManager, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, Tokens, strings.xml.
  * - Public entries: SpacePageView (Callbacks, spaceId, isEditingOrDragging, updateConfig, updateApps, applyPalette, applyAppTypeface, applyAppIconSizeDp, updateInsets, enterEditMode, exitEditMode, onSizeChanged).
- * - Side effects: Renders hosted AppWidgets and app icons; recomputes icon sizing on layout/rotation size changes; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
+ * - Side effects: Renders hosted AppWidgets and app icons (with friendly fallback labels for uninstalled apps); recomputes icon sizing on layout/rotation size changes; dynamically docks editBar top/bottom based on edited item bounds; skips updateAppWidgetSize IPC while actively editing and caches last-sent widget pixel size; reuses scratch RectFs during draw/touch; clears widget long-press callbacks and handlers/animators on detach.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RectF
@@ -218,7 +219,13 @@ class SpacePageView(
         editModeToggle = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = LauncherFonts.ui(context)
-            setPadding(context.dp(10), context.dp(8), context.dp(12), context.dp(8))
+            setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = context.dp(4)
+            }
             setOnClickListener { callbacks.onTogglePlacementMode(config.id) }
         }
         editDoneBtn = TextView(context).apply {
@@ -310,6 +317,7 @@ class SpacePageView(
         )
         editDragEdge = HandleEdge.NONE
         refreshEditChrome()
+        requestLayout()
         gridGuideView.invalidate()
     }
 
@@ -460,7 +468,11 @@ class SpacePageView(
         val bw = editBar.measuredWidth
         val bh = editBar.measuredHeight
         val bl = ((w - bw) / 2f).roundToInt()
-        val bt = h - bottomInset - context.dp(28) - bh
+        val bt = if (editingItemId != null && editWorkingRect.bottom > 0.72f) {
+            topInset + context.dp(12)
+        } else {
+            h - bottomInset - context.dp(28) - bh
+        }
         editBar.layout(bl, bt, bl + bw, bt + bh)
     }
 
@@ -964,6 +976,11 @@ class SpacePageView(
         } else {
             iconView.setImageDrawable(null)
             labelView.text = item.appKey
+                .removePrefix("a:")
+                .substringBefore('/')
+                .substringAfterLast('.')
+                .replaceFirstChar { it.uppercase() }
+                .ifBlank { item.appKey }
             view.setOnClickListener(null)
         }
 
@@ -1019,6 +1036,7 @@ class SpacePageView(
                 R.string.space_action_mode_freeform
             },
         )
+        editModeToggle.background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(999))
         editModeToggle.setTextColor(ui.onSurface)
 
         editDoneBtn.background = NiagaraChrome.ripplePill(ui.accentContainer, ui.ripple, context.dpFloat(999))

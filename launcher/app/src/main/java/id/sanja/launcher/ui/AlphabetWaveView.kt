@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest and appears only while tapped or scrolled, with zero-allocation per-frame drawing and TalkBack accessibility support.
+ * - Purpose: Niagara-style ergonomic right-edge alphabet wave that stays hidden at rest, passes leftward horizontal swipes through to HomeWorkspacePager for Right Spaces, and appears on tap or vertical scroll with zero-allocation per-frame drawing and TalkBack accessibility support.
  * - Used by: HomeActivity.
- * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens, R.string.alphabet_wave_desc.
+ * - Dependencies: WaveEntry, WaveKind, SurfaceMode, WallpaperTheme, Tokens, ViewConfiguration, R.string.alphabet_wave_desc.
  * - Public entries: AlphabetWaveView (isActiveDrag, submit, setActiveMode, applyPalette, hideImmediately, performClick, callbacks).
- * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; caches label strings, band metrics, and shadow layers; releases parent intercept on hide/release; triggers CLOCK_TICK haptics; opens All Apps at top on accessibility click.
+ * - Side effects: Animates visibilityAlpha and waveProgress via ValueAnimator; caches label strings, band metrics, and shadow layers; defers touch claiming when hidden at rest so leftward swipes pass to parent; releases parent intercept on hide/release; triggers CLOCK_TICK haptics; opens All Apps at top on accessibility click.
  */
 package id.sanja.launcher.ui
 
@@ -20,6 +20,7 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import id.sanja.launcher.R
 import id.sanja.launcher.model.SurfaceMode
@@ -42,6 +43,7 @@ class AlphabetWaveView @JvmOverloads constructor(
     var onWaveActiveChanged: ((Boolean) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val handleTextSizePx = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_SP,
         Tokens.WAVE_HANDLE_TEXT_SP,
@@ -69,6 +71,9 @@ class AlphabetWaveView @JvmOverloads constructor(
     private var handleShadowSet = false
 
     private var isDragging = false
+    private var isPendingTouch = false
+    private var downX = 0f
+    private var downY = 0f
     private var handlingTouchUp = false
     private var activeIndex = -1
     private var touchY = 0f
@@ -148,6 +153,7 @@ class AlphabetWaveView @JvmOverloads constructor(
         removeCallbacks(autoHideRunnable)
         fadeAnimator?.cancel()
         waveAnimator?.cancel()
+        isPendingTouch = false
         if (isDragging) {
             isDragging = false
             onWaveActiveChanged?.invoke(false)
@@ -325,18 +331,35 @@ class AlphabetWaveView @JvmOverloads constructor(
                     return false
                 }
 
-                parent?.requestDisallowInterceptTouchEvent(true)
-                isDragging = true
-                touchY = event.y
-                removeCallbacks(autoHideRunnable)
-                animateVisibility(1f, Tokens.WAVE_FADE_IN_MS)
-                animateWave(1f)
-                onWaveActiveChanged?.invoke(true)
-                updateSelectionAt(event.y)
+                if (!isDragging && visibilityAlpha < 0.05f) {
+                    isPendingTouch = true
+                    downX = event.rawX
+                    downY = event.rawY
+                    touchY = event.y
+                    return true
+                }
+
+                isPendingTouch = false
+                activateWaveDrag(event.y)
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (isPendingTouch) {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (dx < -touchSlop && abs(dx) > abs(dy) * 1.4f) {
+                        isPendingTouch = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return false
+                    }
+                    if (abs(dy) > touchSlop) {
+                        isPendingTouch = false
+                        activateWaveDrag(event.y)
+                        return true
+                    }
+                    return true
+                }
                 if (!isDragging) return false
                 touchY = event.y
                 updateSelectionAt(event.y)
@@ -345,6 +368,29 @@ class AlphabetWaveView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isPendingTouch) {
+                    isPendingTouch = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        touchY = event.y
+                        removeCallbacks(autoHideRunnable)
+                        animateVisibility(1f, Tokens.WAVE_FADE_IN_MS)
+                        updateSelectionAt(event.y)
+                        val selected = activeIndex.takeIf { it in entries.indices }?.let { entries[it] }
+                        activeIndex = -1
+                        if (selected?.kind == WaveKind.SEARCH) {
+                            hideImmediately()
+                            onSelectSearch?.invoke()
+                        } else {
+                            scheduleAutoHide()
+                        }
+                        handlingTouchUp = true
+                        performClick()
+                        handlingTouchUp = false
+                        return true
+                    }
+                    return false
+                }
                 if (!isDragging) return false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 val selected = activeIndex.takeIf { it in entries.indices }?.let { entries[it] }
@@ -369,7 +415,19 @@ class AlphabetWaveView @JvmOverloads constructor(
         return false
     }
 
+    private fun activateWaveDrag(y: Float) {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        isDragging = true
+        touchY = y
+        removeCallbacks(autoHideRunnable)
+        animateVisibility(1f, Tokens.WAVE_FADE_IN_MS)
+        animateWave(1f)
+        onWaveActiveChanged?.invoke(true)
+        updateSelectionAt(y)
+    }
+
     override fun onDetachedFromWindow() {
+        isPendingTouch = false
         removeCallbacks(autoHideRunnable)
         fadeAnimator?.cancel()
         waveAnimator?.cancel()

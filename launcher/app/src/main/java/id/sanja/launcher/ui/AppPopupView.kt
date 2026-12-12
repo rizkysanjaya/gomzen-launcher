@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: Niagara-style tonal in-place app pop-up card showing grouped pop-up folder apps, app shortcuts, and core actions (including Edit pop-up folder) with dismiss-safe click guards.
+ * - Purpose: Niagara-style tonal in-place app pop-up card showing grouped pop-up folder apps, app shortcuts, and core actions (including Rename for all apps and Edit pop-up folder for favorites) with dismiss-safe click guards.
  * - Used by: HomeActivity (on long-press or swipe-right of any app row).
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
@@ -238,13 +238,14 @@ class AppPopupView(
             )
         }
 
+        rowsContainer.addView(
+            actionRow(NiagaraIcons.Kind.EDIT, context.getString(R.string.action_rename), ui) {
+                dismiss()
+                onAction(PopupAction.RenameApp(app))
+            },
+        )
+
         if (isFavorite) {
-            rowsContainer.addView(
-                actionRow(NiagaraIcons.Kind.EDIT, context.getString(R.string.action_rename), ui) {
-                    dismiss()
-                    onAction(PopupAction.RenameApp(app))
-                },
-            )
             rowsContainer.addView(
                 actionRow(NiagaraIcons.Kind.FOLDER, context.getString(R.string.action_edit_popup_folder), ui) {
                     dismiss()

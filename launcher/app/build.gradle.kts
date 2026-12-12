@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, beta v0.2 release versioning, persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
  * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), CI assembleDebug/assembleRelease/testDebugUnitTest/lintDebug tasks.
  * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, optional launcher/keystore.properties or KEYSTORE_* env vars, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
  * - Public entries: android{}, kotlin{}, dependencies{}, configurations.all resolutionStrategy.
@@ -46,8 +46,8 @@ android {
         applicationId = "id.sanja.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "beta v0.1"
+        versionCode = 2
+        versionName = "beta v0.2"
     }
 
     signingConfigs {

@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: Computes wallpaper-aware text legibility colors (API-guarded WallpaperColors/hints) plus live system Light/Dark UI theme palette.
+ * - Purpose: Computes wallpaper-aware text legibility colors (API-guarded WallpaperColors/hints, with subtle light halo shadow on light wallpapers) plus live system Light/Dark UI theme palette.
  * - Used by: HomeActivity, SpacePageView, SearchOverlayView, sheets, dialogs, and overview chrome.
  * - Dependencies: android.app.WallpaperColors, android.app.WallpaperManager, android.content.Context, android.content.res.Configuration, android.os.Build, UiTheme, Tokens.
  * - Public entries: WallpaperTheme, WallpaperTheme.Palette, WallpaperTheme.refresh.
@@ -79,9 +79,9 @@ class WallpaperTheme(private val ctx: Context) {
             isDarkWallpaper = false,
             primary = Tokens.TEXT_DARK,
             muted = Tokens.TEXT_DARK_MUTED,
-            shadowColor = Color.TRANSPARENT,
-            shadowDy = 0f,
-            shadowRadius = 0f,
+            shadowColor = 0x66FFFFFF,
+            shadowDy = 1f,
+            shadowRadius = 2.5f,
         )
     }
 }

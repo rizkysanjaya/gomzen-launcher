@@ -2,7 +2,7 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara-style scrollable dialog for renaming a favorite app or resetting its custom label.
  * - Used by: HomeActivity (from AppPopupView Rename action and SettingsSheetView favorite long-press).
- * - Dependencies: Tokens, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
+ * - Dependencies: WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml.
  * - Public entries: RenameDialog.show.
  * - Side effects: Displays a modal Dialog with soft keyboard, invokes onSave callback, and notifies onDismiss callback.
  */
@@ -66,6 +66,7 @@ object RenameDialog {
             val subtitle = TextView(context).apply {
                 text = context.getString(R.string.rename_original_fmt, originalLabel)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = LauncherFonts.ui(context)
                 setTextColor(ui.onSurfaceMuted)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END

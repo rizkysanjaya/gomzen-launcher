@@ -2,9 +2,9 @@
  * Header Doc:
  * - Purpose: System Light/Dark Niagara-style weather detail card and location picker modal dialogs with scrollable content and cancellable async jobs.
  * - Used by: HomeActivity (on inline weather chip click or Settings weather location action).
- * - Dependencies: WeatherRepository, WeatherSnapshot, WeatherIconDrawable, Tokens, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
+ * - Dependencies: WeatherRepository, WeatherSnapshot, WeatherIconDrawable, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
  * - Public entries: WeatherDialog (showDetails, showLocationPicker).
- * - Side effects: Displays modal Dialogs, triggers/cancels network and location coroutines asynchronously, notifies onDismiss callback.
+ * - Side effects: Displays modal Dialogs (focusing city input with SOFT_INPUT_STATE_VISIBLE in location picker), triggers/cancels network and location coroutines asynchronously, notifies onDismiss callback.
  */
 package id.sanja.launcher.ui
 
@@ -107,6 +107,7 @@ object WeatherDialog {
         val cityTv = TextView(context).apply {
             text = snapshot.cityName
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = LauncherFonts.ui(context)
             setTextColor(ui.onSurfaceMuted)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -130,6 +131,7 @@ object WeatherDialog {
         val detailLine = TextView(context).apply {
             text = "$feelsText  ·  $highLowText"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = LauncherFonts.ui(context)
             setTextColor(ui.onSurfaceMuted)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -143,6 +145,7 @@ object WeatherDialog {
         val ageLine = TextView(context).apply {
             text = formatAge(context, snapshot.fetchedAtMs)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = LauncherFonts.ui(context)
             setTextColor(ui.onSurfaceMuted)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -250,6 +253,7 @@ object WeatherDialog {
             val subtitle = TextView(context).apply {
                 text = currentCity
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = LauncherFonts.ui(context)
                 setTextColor(ui.onSurfaceMuted)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -296,6 +300,7 @@ object WeatherDialog {
 
         val statusView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = LauncherFonts.ui(context)
             setTextColor(ui.onSurfaceMuted)
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -485,9 +490,10 @@ object WeatherDialog {
         actions.addView(saveBtn)
         card.addView(actions)
 
-        configureDialogWindow(context, dialog, card, showKeyboard = false)
+        configureDialogWindow(context, dialog, card, showKeyboard = true)
         dialog.show()
         animateCardIn(card)
+        input.requestFocus()
         return dialog
     }
 
@@ -528,7 +534,7 @@ object WeatherDialog {
             val targetW = (context.resources.displayMetrics.widthPixels - context.dp(44)).coerceAtMost(maxW)
             setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT)
             if (showKeyboard) {
-                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             }
         }
     }

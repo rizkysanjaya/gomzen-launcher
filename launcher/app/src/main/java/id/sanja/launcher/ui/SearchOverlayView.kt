@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: System Light/Dark Niagara pull-down search overlay with tonal capsule search bar, vector icons, ranked results, recent installs, and dismiss-safe interactions.
+ * - Purpose: System Light/Dark Niagara pull-down search overlay with theme-derived scrim, tonal capsule search bar, vector icons, ranked custom-label results, empty-search state, recent installs, fontScale-safe rows, and dismiss-safe interactions.
  * - Used by: HomeActivity.
- * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml, searchApps(), recentApps().
+ * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, UiTheme, ColorUtils, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml, searchApps(), recentApps().
  * - Public entries: SearchOverlayView (isOpen, applyTheme, applyAppTypeface, applyAppIconSizeDp, updateApps, updateInsets, open, close).
- * - Side effects: Shows/hides soft keyboard via InputMethodManager (cancelling pending IME posts on close/detach), defers query reset until exit finishes, and dispatches app/settings callbacks.
+ * - Side effects: Shows/hides soft keyboard via InputMethodManager (cancelling pending IME posts on close/detach), defers query reset until exit finishes, guards IME Enter launch to non-blank queries, and dispatches app/settings callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -32,6 +32,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import id.sanja.launcher.R
@@ -71,6 +72,7 @@ class SearchOverlayView(
     private val trailingButton: FrameLayout
     private val trailingIcon: ImageView
     private val resultsList: RecyclerView
+    private val emptyView: TextView
     private val searchAdapter = SearchAdapter()
     private val showKeyboardRunnable = Runnable {
         if (isOpen) showKeyboard()
@@ -169,25 +171,48 @@ class SearchOverlayView(
                 context.dp(Tokens.LIST_INSET_END),
                 0,
             )
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        emptyView = TextView(context).apply {
+            setText(R.string.search_empty)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = LauncherFonts.ui(context)
+            setPadding(context.dp(24), context.dp(16), context.dp(24), context.dp(16))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            )
+        }
+
+        val resultsContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f,
             )
+            addView(resultsList)
+            addView(emptyView)
         }
 
         setupInteractions()
         applyTheme(ui)
 
         container.addView(searchBar)
-        container.addView(resultsList)
+        container.addView(resultsContainer)
         addView(container)
     }
 
     fun applyTheme(palette: UiTheme.Palette) {
         ui = palette
         setBackgroundColor(
-            if (ui.isDark) Color.argb(236, 17, 19, 27) else Color.argb(242, 246, 248, 252),
+            ColorUtils.setAlphaComponent(ui.surface, if (ui.isDark) 236 else 242),
         )
         searchBar.background = GradientDrawable().apply {
             cornerRadius = context.dpFloat(Tokens.SEARCH_BAR_CORNER_RADIUS)
@@ -197,6 +222,7 @@ class SearchOverlayView(
         searchIcon.setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.SEARCH, ui.accent))
         queryInput.setTextColor(ui.onSurface)
         queryInput.setHintTextColor(ui.onSurfaceMuted)
+        emptyView.setTextColor(ui.onSurfaceMuted)
         trailingButton.background = NiagaraChrome.ripplePill(ui.surfaceChip, ui.ripple, context.dpFloat(21))
         updateTrailingButton(queryInput.text)
         searchAdapter.notifyDataSetChanged()
@@ -230,11 +256,13 @@ class SearchOverlayView(
             val isAction = actionId == EditorInfo.IME_ACTION_SEARCH ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             if (isAction) {
-                val first = searchAdapter.firstItemOrNull()
-                if (first != null) {
-                    val anchor = resultsList.findViewHolderForAdapterPosition(0)?.itemView ?: searchBar
-                    onLaunch(first, anchor)
-                    close()
+                if (!queryInput.text.isNullOrBlank()) {
+                    val first = searchAdapter.firstItemOrNull()
+                    if (first != null) {
+                        val anchor = resultsList.findViewHolderForAdapterPosition(0)?.itemView ?: searchBar
+                        onLaunch(first, anchor)
+                        close()
+                    }
                 }
                 true
             } else {
@@ -314,6 +342,12 @@ class SearchOverlayView(
             context.dp(Tokens.LIST_INSET_END),
             bottomInset + context.dp(16),
         )
+        emptyView.setPadding(
+            context.dp(24),
+            context.dp(16),
+            context.dp(24),
+            bottomInset + context.dp(16),
+        )
     }
 
     fun open() {
@@ -384,8 +418,14 @@ class SearchOverlayView(
         val raw = queryInput.text?.toString().orEmpty()
         if (raw.isBlank()) {
             searchAdapter.submit(recentApps(allApps, context.packageName), isRecentMode = true)
+            emptyView.visibility = View.GONE
+            resultsList.visibility = View.VISIBLE
         } else {
-            searchAdapter.submit(searchApps(allApps, raw, customLabels), isRecentMode = false)
+            val results = searchApps(allApps, raw, customLabels)
+            searchAdapter.submit(results, isRecentMode = false)
+            val isEmpty = results.isEmpty()
+            emptyView.visibility = if (isEmpty) View.VISIBLE else View.GONE
+            resultsList.visibility = if (isEmpty) View.GONE else View.VISIBLE
         }
         resultsList.scrollToPosition(0)
     }
@@ -444,11 +484,14 @@ class SearchOverlayView(
                         }
                     }
                     val rowH = maxOf(ctx.dp(Tokens.RECENT_ROW_HEIGHT), iconPx + ctx.dp(10))
-                    if (holder.itemView.layoutParams.height != rowH) {
-                        holder.itemView.layoutParams.height = rowH
+                    if (holder.itemView.minimumHeight != rowH) {
+                        holder.itemView.minimumHeight = rowH
+                    }
+                    if (holder.itemView.layoutParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        holder.itemView.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
                         holder.itemView.requestLayout()
                     }
-                    holder.title.text = app.label
+                    holder.title.text = customLabels[app.key] ?: app.label
                     holder.title.typeface = appTypeface
                     holder.title.setTextColor(ui.onSurface)
                     holder.subtitle.setText(R.string.recently_installed)
@@ -480,11 +523,14 @@ class SearchOverlayView(
                         }
                     }
                     val rowH = maxOf(ctx.dp(Tokens.ROW_HEIGHT), iconPx + ctx.dp(8))
-                    if (holder.itemView.layoutParams.height != rowH) {
-                        holder.itemView.layoutParams.height = rowH
+                    if (holder.itemView.minimumHeight != rowH) {
+                        holder.itemView.minimumHeight = rowH
+                    }
+                    if (holder.itemView.layoutParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        holder.itemView.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
                         holder.itemView.requestLayout()
                     }
-                    holder.label.text = app.label
+                    holder.label.text = customLabels[app.key] ?: app.label
                     holder.label.typeface = appTypeface
                     holder.label.setTextColor(ui.onSurface)
                     holder.icon.setImageDrawable(iconLoader.iconFor(app))
@@ -519,11 +565,12 @@ class SearchOverlayView(
                 isFocusable = true
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ctx.dp(Tokens.RECENT_ROW_HEIGHT),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
+                minimumHeight = ctx.dp(Tokens.RECENT_ROW_HEIGHT)
                 setPadding(
-                    ctx.dp(Tokens.RECENT_ICON_INSET), 0,
-                    ctx.dp(Tokens.RECENT_ICON_INSET), 0,
+                    ctx.dp(Tokens.RECENT_ICON_INSET), ctx.dp(6),
+                    ctx.dp(Tokens.RECENT_ICON_INSET), ctx.dp(6),
                 )
             }
             val icon = ImageView(ctx).apply {
@@ -574,11 +621,12 @@ class SearchOverlayView(
                 isFocusable = true
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ctx.dp(Tokens.ROW_HEIGHT),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
+                minimumHeight = ctx.dp(Tokens.ROW_HEIGHT)
                 setPadding(
-                    ctx.dp(Tokens.ROW_ICON_INSET), 0,
-                    ctx.dp(Tokens.ROW_ICON_INSET), 0,
+                    ctx.dp(Tokens.ROW_ICON_INSET), ctx.dp(4),
+                    ctx.dp(Tokens.ROW_ICON_INSET), ctx.dp(4),
                 )
             }
             val icon = ImageView(ctx).apply {

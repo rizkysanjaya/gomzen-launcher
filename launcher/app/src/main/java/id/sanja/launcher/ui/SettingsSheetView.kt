@@ -4,13 +4,12 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateViewportSize, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.TextUtils
@@ -170,7 +169,7 @@ class SettingsSheetView(
 
         body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(28))
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -204,7 +203,7 @@ class SettingsSheetView(
 
     fun updateInsets(bottom: Int) {
         bottomInset = bottom
-        body.setPadding(context.dp(16), context.dp(4), context.dp(16), bottomInset + context.dp(20))
+        body.setPadding(context.dp(16), context.dp(4), context.dp(16), bottomInset + context.dp(28))
     }
 
     fun open(state: SettingsState) {
@@ -432,6 +431,7 @@ class SettingsSheetView(
             hiddenCard.addView(TextView(context).apply {
                 setText(R.string.settings_no_hidden)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = LauncherFonts.ui(context)
                 setTextColor(ui.onSurfaceMuted)
                 setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(8))
             })

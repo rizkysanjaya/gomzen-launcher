@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from SettingsSheetView, MoveWidgetOverlayView, or WidgetMenuView).
  * - Dependencies: LauncherFonts, ClockView, WeatherIconDrawable, HomeLayoutConfig, ClockStyle, HomeAlign, AppRepository, IconLoader, WallpaperTheme, UiTheme, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: StyleFontSheetView (Mode, Callbacks, isOpen, updateViewportSize, updateInsets, openClockStyle, openAppFont, applyLiveTheme, dismiss).
- * - Side effects: Animates sheet visibility, decodes font preview rows asynchronously via LauncherFonts.resolveAsync, scrolls font list to active selection on open, toggles soft keyboard, sets accessibility descriptions on close/clear/slider controls, and triggers live/commit layout, clock, and app-font callbacks and haptics.
+ * - Side effects: Animates sheet visibility, decodes font preview rows asynchronously via LauncherFonts.resolveAsync, clamps decorative font preview widths so font names remain readable, scrolls font list to active selection on open, toggles soft keyboard, sets accessibility descriptions on close/clear/slider controls, and triggers live/commit layout, clock, and app-font callbacks and haptics.
  */
 package id.sanja.launcher.ui
 
@@ -719,6 +719,7 @@ class StyleFontSheetView(
                 typeface = LauncherFonts.ui(ctx)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                minWidth = ctx.dp(110)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = ctx.dp(10)
                 }
@@ -728,6 +729,7 @@ class StyleFontSheetView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.END
+                maxWidth = (ctx.resources.displayMetrics.widthPixels.coerceAtMost(ctx.dp(540)) * 0.40f).toInt()
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -759,9 +761,11 @@ class StyleFontSheetView(
                 strokeColor = if (selected) Color.TRANSPARENT else ui.surfaceStroke,
                 strokeWidthPx = if (selected) 0 else maxOf(1, context.dp(1)),
             )
+            holder.nameView.minWidth = context.dp(110)
             holder.nameView.text = opt.label
             holder.nameView.setTextColor(if (selected) ui.accent else ui.onSurface)
 
+            holder.sampleView.maxWidth = (context.resources.displayMetrics.widthPixels.coerceAtMost(context.dp(540)) * 0.40f).toInt()
             holder.sampleView.text = if (mode == Mode.CLOCK_STYLE) "12:45" else "Messages"
             holder.sampleView.typeface = LauncherFonts.ui(context)
             holder.sampleView.setTextColor(if (selected) ui.accent else ui.onSurfaceMuted)
