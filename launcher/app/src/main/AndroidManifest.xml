@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Header Doc:
-  - Purpose: Declares launcher permissions, adaptive icons, backup/data-extraction rules, HomeActivity HOME/LAUNCHER entry with user-controlled orientation, and notification/accessibility services.
-  - Used by: Android system package manager, launcher HOME intent, Android Auto Backup, MediaNotificationListener, LauncherAccessibilityService.
-  - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, res/mipmap-anydpi-v26/ic_launcher*.xml, res/values/themes.xml, res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml, res/xml/accessibility_gesture_service.xml.
-  - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService.
-  - Side effects: Requests system launcher/widget/location/network/calendar permissions, enables SharedPreferences backup, and registers system-bound services.
+  - Purpose: Declares launcher permissions (including self-update APK installation), adaptive icons, backup/data-extraction rules, HomeActivity HOME/LAUNCHER entry with user-controlled orientation, FileProvider for cached APK updates, and notification/accessibility services.
+  - Used by: Android system package manager, launcher HOME intent, Android Auto Backup, UpdateRepository (FileProvider), MediaNotificationListener, LauncherAccessibilityService.
+  - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, androidx.core.content.FileProvider, res/mipmap-anydpi-v26/ic_launcher*.xml, res/values/themes.xml, res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml, res/xml/accessibility_gesture_service.xml, res/xml/file_provider_paths.xml.
+  - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService, androidx.core.content.FileProvider.
+  - Side effects: Requests system launcher/widget/location/network/calendar/install-packages permissions, enables SharedPreferences backup, registers FileProvider for cache/updates/, and registers system-bound services.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -16,6 +16,9 @@
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:ignore="RequestInstallPackagesPolicy" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -83,6 +86,16 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_gesture_service" />
         </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_provider_paths" />
+        </provider>
 
     </application>
 </manifest>

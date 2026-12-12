@@ -1,8 +1,8 @@
 /*
  * Header Doc:
- * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package, with floating Personal/Work profile switcher & pause control bar), BuildConfig flavor-gated Media/Accessibility gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
+ * - Purpose: Main Niagara home activity orchestrating Niagara Home (with live inline notification badges/previews, calendar agenda, and favorite pop-up folders) inside a multi-page workspace pager alongside customizable Left/Right Spaces, One UI Workspace Overview (pull-out card carousel with drag-reorder), Move Widget & free layout, alphabet-only All Apps via AlphabetWave (excluding self package, with floating Personal/Work profile switcher & pause control bar), BuildConfig flavor-gated Media/Accessibility gestures, Search, AppPopup, FolderPicker, AppPicker, WidgetPicker, StyleFontSheet, IconStyleSheet, OnboardingSheet, tracked Weather/Rename/SpaceGrid/Confirm/Update dialogs, JSON backup/restore, RoleManager default-home setup, and Settings.
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
- * - Dependencies: BuildConfig, AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState (ProfileFilter), HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
+ * - Dependencies: BuildConfig, AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, UpdateRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, UpdateDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState (ProfileFilter), HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
  * - Public entries: HomeActivity (onCreate, onSaveInstanceState, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onSearchRequested).
  * - Side effects: Registers time tick receiver, disables system bar contrast scrims, gates media listener and accessibility gestures behind BuildConfig.ENABLE_RESTRICTED_SERVICES, starts/stops media (full flavor), weather, calendar agenda, and Koin-injected AppWidgetHost listening, controls managed work profile quiet mode and All-Apps personal/work filtering via floating workProfileBar, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
  */
@@ -80,6 +80,7 @@ import id.sanja.launcher.model.SurfaceMode
 import id.sanja.launcher.model.WaveEntry
 import id.sanja.launcher.model.buildAllAppsRows
 import id.sanja.launcher.model.buildHomeRows
+import id.sanja.launcher.update.UpdateRepository
 import id.sanja.launcher.weather.WeatherRepository
 import id.sanja.launcher.widget.WidgetHostManager
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +103,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private val mediaRepository: MediaRepository by inject()
     private val notificationBadgeStore: NotificationBadgeStore by inject()
     private val calendarRepository: CalendarRepository by inject()
+    private val updateRepository: UpdateRepository by inject()
     private val widgetHostManager: WidgetHostManager by inject()
 
     private lateinit var rootContainer: FrameLayout
@@ -1547,6 +1549,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
             showCalendarAgenda = prefs.showCalendarAgenda(),
             hasCalendarAccess = calendarRepository.hasCalendarPermission(),
             iconStyleSummary = formatIconStyleSummary(prefs.iconStyle()),
+            appVersionLabel = BuildConfig.VERSION_NAME,
         )
     }
 
@@ -2544,6 +2547,21 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
 
         override fun onImportBackup() {
             launchImportBackup()
+        }
+
+        override fun onCheckForUpdates() {
+            if (isFinishing || isDestroyed) return
+            var updateDialog: Dialog? = null
+            updateDialog = trackDialog(
+                UpdateDialog.show(
+                    context = this@HomeActivity,
+                    scope = lifecycleScope,
+                    updateRepository = updateRepository,
+                    palette = wallpaperTheme.palette,
+                    onLaunchIntent = { intent -> runCatching { startActivity(intent) } },
+                    onDismiss = { updateDialog?.let(::untrackDialog) },
+                ),
+            )
         }
 
         override fun onResetDefaults() {

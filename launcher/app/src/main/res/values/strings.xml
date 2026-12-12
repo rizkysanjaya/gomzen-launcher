@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Core UI strings for home, clock/weather (including localized condition labels and local fallback), work profile UI, media player, gestures, backup/restore, first-run onboarding, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
-- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, OnboardingSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, WeatherRepository, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
+- Purpose: Core UI strings for home, clock/weather (including localized condition labels and local fallback), work profile UI, media player, gestures, backup/restore, in-app updates, first-run onboarding, confirmation/disclosure dialogs, move-widget and icon size/style customization, pull confirmation badges, search, app popup actions, accessibility descriptions, and settings sheet.
+- Used by: SearchOverlayView, HomeAdapter, AppPopupView, SettingsSheetView, OnboardingSheetView, StyleFontSheetView, IconStyleSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetPickerSheetView, AlphabetWaveView, ConfirmDialog, WeatherDialog, UpdateDialog, WeatherRepository, MediaPlayerRowView, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, HomeActivity, AndroidManifest.
 - Dependencies: None (Android string resources).
-- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, backup_*, onboarding_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, profile_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
+- Public entries: search_*, action_*, rename_*, confirm_*, a11y_*, alphabet_wave_desc, settings_*, backup_*, update_*, onboarding_*, icon_shape_*, icon_themed_*, icon_pack_*, weather_*, profile_*, media_*, accessibility_*, gesture_*, pull_*, widget_menu_*, move_widget_*, empty_favorites_hint, popup_shortcuts_header, popup_folder_header, folder_picker_*, agenda_*.
 - Side effects: None.
 -->
 <resources>
@@ -247,4 +247,22 @@ Header Doc:
     <string name="profile_work_paused">Work apps paused</string>
     <string name="profile_work_pause">Pause work</string>
     <string name="profile_work_resume">Turn on work</string>
+
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="update_title">App updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date_fmt">You\'re up to date (%1$s)</string>
+    <string name="update_available_fmt">Update available: %1$s</string>
+    <string name="update_size_fmt">Package size: %1$s</string>
+    <string name="update_no_notes">Bug fixes and improvements.</string>
+    <string name="update_action_download">Download &amp; install</string>
+    <string name="update_action_install">Install now</string>
+    <string name="update_action_retry">Try again</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_downloading_pct_fmt">Downloading… %1$d%% (%2$s / %3$s)</string>
+    <string name="update_downloading_bytes_fmt">Downloading… %1$s</string>
+    <string name="update_permission_needed">Allow Launcher to install updates in Android settings, then tap Install now.</string>
+    <string name="update_action_allow_install">Allow installs</string>
+    <string name="update_download_failed">Download failed. Check your connection and try again.</string>
+    <string name="update_check_failed">Could not check for updates. Check your internet connection.</string>
 </resources>

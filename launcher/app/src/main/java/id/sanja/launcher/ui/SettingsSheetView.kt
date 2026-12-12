@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from Search menu button, WidgetMenuView, or Clock/Media long-press).
  * - Dependencies: BuildConfig, AppRepository, IconLoader, HomeLayoutConfig, SpaceSide, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, android.os.Build, strings.xml.
  * - Public entries: SettingsSheetView (SettingsState, Callbacks, isOpen, updateViewportSize, updateInsets, open, refresh, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates Media Player rows and Gestures card behind BuildConfig.ENABLE_RESTRICTED_SERVICES and double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen, resetting scroll position, and clearing body views on dismiss to release app rows); applies bottomInset + 28dp body clearance for landscape nav pill; gates Media Player rows and Gestures card behind BuildConfig.ENABLE_RESTRICTED_SERVICES and double-tap lock row to API 28+; exposes TalkBack labels; dispatches live/commit slider and preference/search/icon-style/backup/update-check/favorite/hidden/weather/calendar/media/gesture/widget/wallpaper/space callbacks.
  */
 package id.sanja.launcher.ui
 
@@ -58,6 +58,7 @@ class SettingsSheetView(
         val showCalendarAgenda: Boolean = true,
         val hasCalendarAccess: Boolean = false,
         val iconStyleSummary: String = "System",
+        val appVersionLabel: String = "",
     )
 
     interface Callbacks {
@@ -88,6 +89,7 @@ class SettingsSheetView(
         fun onToggleHidden(app: AppRepository.InstalledApp)
         fun onExportBackup() = Unit
         fun onImportBackup() = Unit
+        fun onCheckForUpdates() = Unit
         fun onResetDefaults()
         fun onDismissed()
     }
@@ -492,6 +494,14 @@ class SettingsSheetView(
                 context.getString(R.string.settings_import_backup),
                 ui,
             ) { callbacks.onImportBackup() },
+        )
+        backupCard.addView(
+            buildValueRow(
+                icon = NiagaraIcons.Kind.REFRESH,
+                label = context.getString(R.string.settings_check_updates),
+                value = state.appVersionLabel,
+                ui = ui,
+            ) { callbacks.onCheckForUpdates() },
         )
         body.addView(backupCard, sectionCardLp())
 

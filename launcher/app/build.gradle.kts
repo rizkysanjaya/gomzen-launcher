@@ -1,6 +1,6 @@
 /*
  * Header Doc:
- * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, beta v0.3 versioning, full/lite product flavors (edition dimension with BuildConfig.ENABLE_RESTRICTED_SERVICES), persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
+ * - Purpose: App module Gradle configuration defining Android SDK/toolchain targets, beta v0.4 versioning, full/lite product flavors (edition dimension with BuildConfig.ENABLE_RESTRICTED_SERVICES), persistent release keystore signing (env vars or local keystore.properties), R8/resource shrinking, lint gate, Robolectric/JUnit unit test harness, and runtime/test dependencies.
  * - Used by: Gradle build (launcher/settings.gradle.kts include(":app")), dev.sh (assembleFullDebug), CI (testFullDebugUnitTest, testLiteDebugUnitTest, lintFullDebug, lintLiteDebug, assembleFullRelease, assembleLiteRelease).
  * - Dependencies: Android Gradle Plugin (com.android.application), Kotlin Android plugin, proguard-rules.pro, optional launcher/keystore.properties or KEYSTORE_* env vars, AndroidX/Koin/Coroutines, JUnit4/Robolectric/org.json/coroutines-test/androidx.test.core.
  * - Public entries: android{} (defaultConfig, buildFeatures, flavorDimensions, productFlavors[full, lite], signingConfigs, buildTypes, testOptions, lint), kotlin{}, dependencies{}, configurations.all resolutionStrategy.
@@ -46,8 +46,8 @@ android {
         applicationId = "id.sanja.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "beta v0.3"
+        versionCode = 4
+        versionName = "beta v0.4"
     }
 
     buildFeatures {

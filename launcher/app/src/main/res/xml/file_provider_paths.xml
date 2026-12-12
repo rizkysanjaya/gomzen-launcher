@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Header Doc:
+  - Purpose: Exposes the app's private cache/updates/ directory via FileProvider so downloaded APK updates can be handed safely to the Android package installer.
+  - Used by: AndroidManifest.xml (androidx.core.content.FileProvider meta-data), UpdateRepository.createInstallIntent.
+  - Dependencies: androidx.core.content.FileProvider, Context.cacheDir ("updates/").
+  - Public entries: @xml/file_provider_paths (cache-path "updates").
+  - Side effects: Grants temporary URI read permissions only to files within cacheDir/updates/.
+-->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

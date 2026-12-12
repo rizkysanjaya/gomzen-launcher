@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
 Header Doc:
-- Purpose: Indonesian (id) localization for all launcher UI strings covering home, clock/weather, work profile, media player, gestures, backup/restore, onboarding, confirmation/disclosure dialogs, move-widget and icon style customization, spaces, overview, search, app popup actions, and settings.
-- Used by: Android resource resolver when device locale is Indonesian (id/in) across all launcher views, dialogs, WeatherRepository, and AndroidManifest labels.
+- Purpose: Indonesian (id) localization for all launcher UI strings covering home, clock/weather, work profile, media player, gestures, backup/restore, in-app updates, onboarding, confirmation/disclosure dialogs, move-widget and icon style customization, spaces, overview, search, app popup actions, and settings.
+- Used by: Android resource resolver when device locale is Indonesian (id/in) across all launcher views, dialogs (including UpdateDialog), WeatherRepository, and AndroidManifest labels.
 - Dependencies: launcher/app/src/main/res/values/strings.xml (mirrors every key and format placeholder verbatim).
 - Public entries: Complete Indonesian translations for all string resources defined in values/strings.xml.
 - Side effects: None.
@@ -247,4 +247,22 @@ Header Doc:
     <string name="profile_work_paused">Aplikasi kerja dijeda</string>
     <string name="profile_work_pause">Jeda kerja</string>
     <string name="profile_work_resume">Aktifkan kerja</string>
+
+    <string name="settings_check_updates">Periksa pembaruan</string>
+    <string name="update_title">Pembaruan aplikasi</string>
+    <string name="update_checking">Memeriksa pembaruan…</string>
+    <string name="update_up_to_date_fmt">Aplikasi sudah versi terbaru (%1$s)</string>
+    <string name="update_available_fmt">Pembaruan tersedia: %1$s</string>
+    <string name="update_size_fmt">Ukuran paket: %1$s</string>
+    <string name="update_no_notes">Perbaikan bug dan peningkatan performa.</string>
+    <string name="update_action_download">Unduh &amp; pasang</string>
+    <string name="update_action_install">Pasang sekarang</string>
+    <string name="update_action_retry">Coba lagi</string>
+    <string name="update_action_later">Nanti</string>
+    <string name="update_downloading_pct_fmt">Mengunduh… %1$d%% (%2$s / %3$s)</string>
+    <string name="update_downloading_bytes_fmt">Mengunduh… %1$s</string>
+    <string name="update_permission_needed">Izinkan Launcher memasang pembaruan di setelan Android, lalu ketuk Pasang sekarang.</string>
+    <string name="update_action_allow_install">Izinkan pemasangan</string>
+    <string name="update_download_failed">Pengunduhan gagal. Periksa koneksi Anda dan coba lagi.</string>
+    <string name="update_check_failed">Tidak dapat memeriksa pembaruan. Periksa koneksi internet Anda.</string>
 </resources>
