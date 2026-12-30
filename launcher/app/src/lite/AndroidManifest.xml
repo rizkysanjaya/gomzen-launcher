@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Header Doc:
-  - Purpose: Lite flavor manifest overlay that removes restricted system-bound services (NotificationListenerService and AccessibilityService) to produce a sideload-safe APK free from Play Protect fraud blocks.
+  - Purpose: Lite flavor manifest overlay that removes restricted system-bound services (NotificationListenerService, AccessibilityService), REQUEST_INSTALL_PACKAGES, and FileProvider to produce a bank-safe, sideload-friendly APK free from dropper/fraud heuristics.
   - Used by: Android Manifest Merger when building the `lite` product flavor (assembleLiteDebug / assembleLiteRelease / testLiteDebugUnitTest).
   - Dependencies: launcher/app/src/main/AndroidManifest.xml, Android manifest merger tools namespace.
-  - Public entries: tools:node="remove" overrides for .media.MediaNotificationListener and .gesture.LauncherAccessibilityService.
-  - Side effects: Strips both service declarations (and their intent filters/metadata) from the merged lite APK manifest while preserving the shared applicationId.
+  - Public entries: tools:node="remove" overrides for REQUEST_INSTALL_PACKAGES, androidx.core.content.FileProvider, .media.MediaNotificationListener, and .gesture.LauncherAccessibilityService.
+  - Side effects: Strips self-install permissions, FileProvider, and both restricted service declarations from the merged lite APK manifest while preserving the shared applicationId.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:node="remove" />
 
     <application>
         <service
@@ -17,6 +21,10 @@
 
         <service
             android:name=".gesture.LauncherAccessibilityService"
+            tools:node="remove" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
             tools:node="remove" />
     </application>
 </manifest>

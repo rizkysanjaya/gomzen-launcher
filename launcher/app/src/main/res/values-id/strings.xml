@@ -258,6 +258,7 @@ Header Doc:
     <string name="update_size_fmt">Ukuran paket: %1$s</string>
     <string name="update_no_notes">Perbaikan bug dan peningkatan performa.</string>
     <string name="update_action_download">Unduh &amp; pasang</string>
+    <string name="update_action_open_release">Buka halaman rilis</string>
     <string name="update_action_install">Pasang sekarang</string>
     <string name="update_action_retry">Coba lagi</string>
     <string name="update_action_later">Nanti</string>

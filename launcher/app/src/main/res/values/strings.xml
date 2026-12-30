@@ -258,6 +258,7 @@ Header Doc:
     <string name="update_size_fmt">Package size: %1$s</string>
     <string name="update_no_notes">Bug fixes and improvements.</string>
     <string name="update_action_download">Download &amp; install</string>
+    <string name="update_action_open_release">Open release page</string>
     <string name="update_action_install">Install now</string>
     <string name="update_action_retry">Try again</string>
     <string name="update_action_later">Later</string>

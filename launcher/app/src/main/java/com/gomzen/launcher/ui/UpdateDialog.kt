@@ -1,10 +1,10 @@
 /*
  * Header Doc:
- * - Purpose: Hand-crafted Light/Dark Niagara tonal scrollable modal dialog for checking, downloading, and installing in-app GitHub release APK updates.
+ * - Purpose: Hand-crafted Light/Dark Niagara tonal scrollable modal dialog for checking GitHub release updates; downloads & installs in-app on full edition and opens the GitHub release page in the browser on bank-safe lite edition.
  * - Used by: HomeActivity (opened from SettingsSheetView "Check for updates" row).
- * - Dependencies: UpdateRepository, UpdateCheckResult, ReleaseInfo, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraChrome, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
+ * - Dependencies: BuildConfig, UpdateRepository, UpdateCheckResult, ReleaseInfo, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraChrome, NiagaraIcons, NiagaraMotion, strings.xml, kotlinx.coroutines.
  * - Public entries: UpdateDialog.show.
- * - Side effects: Displays a modal Dialog with enter animation, runs cancellable update-check and APK-download coroutines on the supplied CoroutineScope, updates progress on the UI thread, dispatches unknown-sources/install Intents via onLaunchIntent, and cancels active jobs on dismiss.
+ * - Side effects: Displays a modal Dialog with enter animation, runs cancellable update-check and (full flavor) APK-download coroutines on the supplied CoroutineScope, updates progress on the UI thread, dispatches browser release-page or unknown-sources/install Intents via onLaunchIntent, and cancels active jobs on dismiss.
  */
 package com.gomzen.launcher.ui
 
@@ -14,6 +14,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
@@ -25,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.gomzen.launcher.BuildConfig
 import com.gomzen.launcher.R
 import com.gomzen.launcher.update.ReleaseInfo
 import com.gomzen.launcher.update.UpdateCheckResult
@@ -655,14 +657,29 @@ object UpdateDialog {
                     },
                     horizontalActionLp(marginEndDp = 8),
                 )
+                val supportsInAppInstall = BuildConfig.ENABLE_RESTRICTED_SERVICES
                 actionsBox.addView(
                     NiagaraChrome.buildPillButton(
                         ctx = context,
-                        label = context.getString(R.string.update_action_download),
+                        label = context.getString(
+                            if (supportsInAppInstall) R.string.update_action_download else R.string.update_action_open_release,
+                        ),
                         ui = ui,
                         primary = true,
                     ) {
-                        if (dialog.isShowing) startDownload(release)
+                        if (!dialog.isShowing) return@buildPillButton
+                        if (supportsInAppInstall) {
+                            startDownload(release)
+                        } else {
+                            val targetUrl = release.htmlUrl
+                                .ifBlank { release.downloadUrl }
+                                .ifBlank { "https://github.com/rizkysanjaya/gomzen-launcher/releases" }
+                            onLaunchIntent(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                            dialog.dismiss()
+                        }
                     },
                 )
             }
