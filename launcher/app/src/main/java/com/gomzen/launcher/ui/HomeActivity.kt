@@ -4,13 +4,14 @@
  * - Used by: Android launcher HOME intent (.ui.HomeActivity).
  * - Dependencies: BuildConfig, AppRepository, IconLoader, IconPackManager, LauncherPrefs, LauncherBackupCodec, NotificationBadgeStore, CalendarRepository, WeatherRepository, MediaRepository, UpdateRepository, WidgetHostManager, HomeWidgetController, UiDimensions, LauncherAccessibilityService, HomeWorkspacePager, WorkspaceOverviewView, SpacePageView, SpaceGridDialog, ConfirmDialog, UpdateDialog, HomeGestureController, PullConfirmIndicatorView, MoveWidgetOverlayView, WidgetMenuView, WidgetPickerSheetView, AppPickerSheetView, FolderPickerSheetView, WidgetResizeBarView, StyleFontSheetView, IconStyleSheetView, OnboardingSheetView, LauncherFonts, HomeLayoutConfig, ClockStyle, IconShape, IconStyleConfig, CustomWidgetItem, SpacePageModel, NiagaraState (ProfileFilter), HomeAdapter, AlphabetWaveView, SearchOverlayView, AppPopupView, WeatherDialog, SettingsSheetView, WallpaperTheme, android.app.role.RoleManager.
  * - Public entries: HomeActivity (onCreate, onSaveInstanceState, onNewIntent, onResume, onConfigurationChanged, onStart, onStop, onDestroy, onSearchRequested).
- * - Side effects: Registers time tick receiver, disables system bar contrast scrims, gates media listener and accessibility gestures behind BuildConfig.ENABLE_RESTRICTED_SERVICES, starts/stops media (full flavor), weather, calendar agenda, and Koin-injected AppWidgetHost listening, controls managed work profile quiet mode and All-Apps personal/work filtering via floating workProfileBar, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
+ * - Side effects: Registers time tick receiver, disables system bar contrast scrims, gates media listener and accessibility gestures behind BuildConfig.ENABLE_RESTRICTED_SERVICES, starts/stops media (full flavor), weather, calendar agenda, and Koin-injected AppWidgetHost listening, controls managed work profile quiet mode and All-Apps personal/work filtering via floating workProfileBar, delegates widget bind/configure/orphan-reconciliation and process-death state persistence to HomeWidgetController via ActivityResultContracts, picks wallpaper photos from the native gallery and applies them via WallpaperManager crop intent (with ATTACH_DATA and Dispatchers.IO setStream fallbacks), migrates legacy app keys before rebuilding Home/Space views, collects notification badge summaries and calendar events to live-refresh Home, requests runtime READ_CALENDAR/location permissions and API 29+ ROLE_HOME default launcher role, exports/imports JSON backups via SAF on Dispatchers.IO, shows first-run onboarding once on fresh installs, releases widget picker executors on destroy, loads app popup shortcuts and installed icon packs off the main thread on Dispatchers.IO, resolves custom app labels across Home/All Apps/Search/AppPopup, updates themed icon palettes and invalidates icon caches on theme/icon-style/backup/reset changes, persists pop-up folder selections and slider layouts, tracks and dismisses modal Dialogs across HOME/destroy, shows confirmation/accessibility disclosure modals before destructive or Accessibility actions, dispatches lock/search/status-bar gestures, applies IME bottom insets to search-enabled sheets, and live-reacts to Light/Dark uiMode, rotation, and foldable/tablet viewport changes across Home, Spaces, and all open overlays.
  */
 package com.gomzen.launcher.ui
 
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.Dialog
+import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -26,6 +27,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -158,6 +160,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     private var appPopupLoadJob: Job? = null
     private var iconStyleLoadJob: Job? = null
     private var backupIoJob: Job? = null
+    private var wallpaperIoJob: Job? = null
     private var onboardingShownThisSession: Boolean = false
     private val pendingSettingsRefresh = Runnable {
         if (!isFinishing && !isDestroyed && ::settingsSheet.isInitialized && settingsSheet.isOpen) {
@@ -222,6 +225,15 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) performImportBackup(uri)
+    }
+
+    private val pickWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) applySelectedWallpaper(uri)
+        }
     }
 
     private val clockReceiver = object : BroadcastReceiver() {
@@ -526,6 +538,7 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
         appPopupLoadJob?.cancel()
         iconStyleLoadJob?.cancel()
         backupIoJob?.cancel()
+        wallpaperIoJob?.cancel()
         if (::settingsSheet.isInitialized) settingsSheet.removeCallbacks(pendingSettingsRefresh)
         if (::widgetPickerSheet.isInitialized) widgetPickerSheet.release()
         dismissAllDialogs()
@@ -2797,18 +2810,64 @@ class HomeActivity : AppCompatActivity(), KoinComponent {
     }
 
     private fun openWallpaperPicker() {
-        val intent = Intent(Intent.ACTION_SET_WALLPAPER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val launched = runCatching {
-            startActivity(intent)
+        val galleryIntent = Intent(Intent.ACTION_PICK)
+            .setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+        if (runCatching { pickWallpaperLauncher.launch(galleryIntent); true }.getOrDefault(false)) {
+            return
+        }
+
+        val getContentIntent = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("image/*")
+        if (runCatching { pickWallpaperLauncher.launch(getContentIntent); true }.getOrDefault(false)) {
+            return
+        }
+
+        val fallbackIntent = Intent(Intent.ACTION_SET_WALLPAPER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            startActivity(
+                Intent.createChooser(fallbackIntent, getString(R.string.action_change_wallpaper))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    private fun applySelectedWallpaper(uri: Uri) {
+        val wm = WallpaperManager.getInstance(this)
+        val cropLaunched = runCatching {
+            val cropIntent = wm.getCropAndSetWallpaperIntent(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(cropIntent)
             true
         }.getOrDefault(false)
-        if (!launched) {
-            runCatching {
-                startActivity(
-                    Intent.createChooser(intent, getString(R.string.action_change_wallpaper))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
+        if (cropLaunched) return
+
+        val attachLaunched = runCatching {
+            val attachIntent = Intent(Intent.ACTION_ATTACH_DATA)
+                .setDataAndType(uri, "image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("mimeType", "image/*")
+            startActivity(Intent.createChooser(attachIntent, getString(R.string.action_change_wallpaper)))
+            true
+        }.getOrDefault(false)
+        if (attachLaunched) return
+
+        wallpaperIoJob?.cancel()
+        wallpaperIoJob = lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        wm.setStream(stream)
+                        true
+                    } ?: false
+                }.getOrDefault(false)
             }
+            Toast.makeText(
+                this@HomeActivity,
+                if (ok) R.string.wallpaper_updated else R.string.wallpaper_set_failed,
+                Toast.LENGTH_SHORT,
+            ).show()
+            if (ok) applyThemeAndBars()
         }
     }
 

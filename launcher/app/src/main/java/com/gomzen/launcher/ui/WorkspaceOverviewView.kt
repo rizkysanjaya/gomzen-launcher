@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened on empty-space / header long-press on Home or Space pages).
  * - Dependencies: SpacePageModel, WallpaperTheme, UiTheme, UiDimensions, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: WorkspaceOverviewView (OverviewPage, Callbacks, isOpen, updateInsets, open, refreshPages, dismiss).
- * - Side effects: Renders and safely recycles live page preview bitmaps after detaching ImageViews, animates zoom/drag transitions, cleans up handlers/VelocityTracker on detach, and dispatches haptic/page/reorder/edit callbacks.
+ * - Side effects: Renders and safely recycles live page preview bitmaps after detaching ImageViews, animates zoom/3D-perspective/drag-tilt transitions (respecting Reduce Motion), cleans up handlers/VelocityTracker on detach, and dispatches haptic/page/reorder/edit callbacks.
  */
 package com.gomzen.launcher.ui
 
@@ -93,9 +93,10 @@ class WorkspaceOverviewView(
     )
     private var topInset = 0
     private var bottomInset = 0
+    private var isDismissing = false
 
     val isOpen: Boolean
-        get() = visibility == View.VISIBLE
+        get() = visibility == View.VISIBLE && !isDismissing
 
     init {
         visibility = View.GONE
@@ -155,6 +156,7 @@ class WorkspaceOverviewView(
         focusKey: String,
         newPalette: WallpaperTheme.Palette,
     ) {
+        isDismissing = false
         palette = newPalette
         focusedPageKey = focusKey
         applyTheme()
@@ -162,18 +164,27 @@ class WorkspaceOverviewView(
         rebuildDock()
 
         animate().cancel()
-        alpha = 0f
-        scaleX = 1.07f
-        scaleY = 1.07f
-        visibility = View.VISIBLE
-        callbacks.onOverviewOpenChanged(true)
-        animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(200L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        animate().setListener(null)
+        if (NiagaraMotion.areAnimationsEnabled(this)) {
+            alpha = 0f
+            scaleX = 1.07f
+            scaleY = 1.07f
+            visibility = View.VISIBLE
+            callbacks.onOverviewOpenChanged(true)
+            animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(220L)
+                .setInterpolator(NiagaraMotion.EMPHASIZED_DECELERATE)
+                .start()
+        } else {
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+            visibility = View.VISIBLE
+            callbacks.onOverviewOpenChanged(true)
+        }
     }
 
     fun refreshPages(
@@ -193,21 +204,48 @@ class WorkspaceOverviewView(
     }
 
     fun dismiss(notifyDismissed: Boolean = false) {
-        if (!isOpen) return
+        if (visibility != View.VISIBLE || isDismissing) return
         val focusKey = focusedPageKey
         animate().cancel()
+        animate().setListener(null)
         carousel.cancelAllInteractions()
-        visibility = View.GONE
-        carousel.clearAllAndReleaseBitmaps()
-        pages.clear()
-        callbacks.onOverviewOpenChanged(false)
-        if (notifyDismissed) {
-            callbacks.onDismissed(focusKey)
+
+        fun finishHide() {
+            isDismissing = false
+            visibility = View.GONE
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+            carousel.clearAllAndReleaseBitmaps()
+            pages.clear()
+            callbacks.onOverviewOpenChanged(false)
+            if (notifyDismissed) {
+                callbacks.onDismissed(focusKey)
+            }
         }
+
+        if (!notifyDismissed || !NiagaraMotion.areAnimationsEnabled(this)) {
+            finishHide()
+            return
+        }
+
+        isDismissing = true
+        animate()
+            .alpha(0f)
+            .scaleX(1.045f)
+            .scaleY(1.045f)
+            .setDuration(155L)
+            .setInterpolator(NiagaraMotion.EMPHASIZED_ACCELERATE)
+            .withEndAction {
+                if (isDismissing) finishHide()
+            }
+            .start()
     }
 
     override fun onDetachedFromWindow() {
+        isDismissing = false
         animate().cancel()
+        animate().setListener(null)
         carousel.cancelAllInteractions()
         carousel.clearAllAndReleaseBitmaps()
         pages.clear()
@@ -603,10 +641,14 @@ class WorkspaceOverviewView(
                 val view = slotViewAt(slotIdx) ?: continue
                 if (isReordering && slotIdx == draggingSlotIndex) continue
                 val slotCenter = sidePad + slotIdx * stride + slotWidth / 2f
-                val distNorm = (abs(viewCenterContent - slotCenter) / stride.toFloat()).coerceIn(0f, 1.5f)
-                val targetScale = (1f - 0.06f * distNorm).coerceIn(0.91f, 1f)
-                view.scaleX = targetScale
-                view.scaleY = targetScale
+                val signedDistNorm = ((slotCenter - viewCenterContent) / stride.toFloat()).coerceIn(-1.5f, 1.5f)
+                NiagaraMotion.applyCarousel3DTilt(
+                    view = view,
+                    signedDistNorm = signedDistNorm,
+                    maxAngleDeg = 7.5f,
+                    minScale = 0.90f,
+                    minAlpha = 0.78f,
+                )
             }
         }
 
@@ -829,7 +871,22 @@ class WorkspaceOverviewView(
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             slot.root.bringToFront()
             slot.root.elevation = context.dpFloat(16)
-            slot.root.animate().scaleX(1.05f).scaleY(1.05f).setDuration(110L).start()
+            if (NiagaraMotion.areAnimationsEnabled(slot.root)) {
+                NiagaraMotion.ensureCameraDistance(slot.root)
+                slot.root.animate()
+                    .scaleX(1.05f)
+                    .scaleY(1.05f)
+                    .rotationY(0f)
+                    .alpha(1f)
+                    .setDuration(130L)
+                    .setInterpolator(NiagaraMotion.EMPHASIZED_DECELERATE)
+                    .start()
+            } else {
+                slot.root.scaleX = 1.05f
+                slot.root.scaleY = 1.05f
+                slot.root.rotationY = 0f
+                slot.root.alpha = 1f
+            }
             focusedPageKey = pages[slotIdx - 1].key
             updateSlotSelectionChrome()
             rebuildDock()
@@ -876,6 +933,13 @@ class WorkspaceOverviewView(
             val maxLeft = sidePad + pages.size * stride + slotWidth * 0.25f
             val clampedLeft = desiredLeftContent.coerceIn(minLeft, maxLeft)
             slot.root.translationX = clampedLeft - slot.root.left
+            if (NiagaraMotion.areAnimationsEnabled(slot.root)) {
+                NiagaraMotion.ensureCameraDistance(slot.root)
+                val velocityTilt = ((clampedLeft - slot.root.left) / (slotWidth.coerceAtLeast(1) * 0.45f))
+                    .coerceIn(-1f, 1f)
+                slot.root.rotation = velocityTilt * 2.2f
+                slot.root.rotationY = velocityTilt * 4.5f
+            }
 
             val dragCenter = clampedLeft + slotWidth / 2f
             val currentSlotCenter = sidePad + draggingSlotIndex * stride + slotWidth / 2f
@@ -971,6 +1035,8 @@ class WorkspaceOverviewView(
                 for (slot in pageSlots) {
                     slot.root.animate().cancel()
                     slot.root.translationX = 0f
+                    slot.root.rotationY = 0f
+                    slot.root.rotation = 0f
                     slot.root.elevation = 0f
                 }
                 layoutSlots(width, height)
@@ -983,10 +1049,12 @@ class WorkspaceOverviewView(
                 slot.root.elevation = 0f
                 slot.root.animate()
                     .translationX(0f)
+                    .rotationY(0f)
+                    .rotation(0f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(160L)
-                    .setInterpolator(DecelerateInterpolator())
+                    .setDuration(190L)
+                    .setInterpolator(NiagaraMotion.SPRING_SETTLE)
                     .start()
             }
 
@@ -1144,14 +1212,20 @@ class WorkspaceOverviewView(
                 deleteBtn = ImageView(context).apply {
                     contentDescription = context.getString(R.string.overview_remove_space_desc)
                     setImageDrawable(NiagaraIcons.create(NiagaraIcons.Kind.TRASH, ui.danger))
-                    setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
-                    layoutParams = LinearLayout.LayoutParams(context.dp(32), context.dp(32))
+                    background = NiagaraChrome.ripplePill(
+                        fillColor = Color.TRANSPARENT,
+                        rippleColor = ui.ripple,
+                        radiusPx = context.dpFloat(20),
+                        focusColor = ui.danger,
+                    )
+                    setPadding(context.dp(9), context.dp(9), context.dp(9), context.dp(9))
+                    layoutParams = LinearLayout.LayoutParams(context.dp(38), context.dp(38))
                     setOnClickListener {
                         if (space != null && !isReordering) {
                             callbacks.onRemoveSpace(space.id)
                         }
                     }
-                }
+                }.also { NiagaraMotion.attachPressScale(it, 0.90f) }
                 topChrome.addView(headerLabel)
                 topChrome.addView(deleteBtn)
             }
@@ -1247,7 +1321,7 @@ class WorkspaceOverviewView(
                         callbacks.onAddSpace(side)
                     }
                 }
-            }
+            }.also { NiagaraMotion.attach3DTilt(it, maxTiltDeg = 4.5f, pressedScale = 0.975f) }
 
             val centerCol = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL

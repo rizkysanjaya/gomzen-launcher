@@ -143,6 +143,8 @@ Header Doc:
 
     <string name="action_add_widget">Tambah widget kustom</string>
     <string name="action_change_wallpaper">Ganti wallpaper</string>
+    <string name="wallpaper_updated">Wallpaper diperbarui</string>
+    <string name="wallpaper_set_failed">Gagal memasang wallpaper</string>
     <string name="widget_picker_title">Tambah widget</string>
     <string name="widget_picker_search_hint">Cari aplikasi atau widget</string>
     <string name="widget_picker_loading">Memuat widget…</string>

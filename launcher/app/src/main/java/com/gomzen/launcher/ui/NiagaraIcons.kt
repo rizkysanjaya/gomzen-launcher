@@ -241,11 +241,12 @@ object NiagaraIcons {
                     canvas.drawPath(path, strokePaint)
                 }
                 Kind.RESET -> {
+                    // Counter-clockwise rotate-ccw arc; tip sits precisely at arc start (-148 deg)
                     rect.set(5.2f, 5.2f, 18.8f, 18.8f)
-                    canvas.drawArc(rect, 35f, 285f, false, strokePaint)
-                    path.moveTo(5.2f, 9.2f)
-                    path.lineTo(5.2f, 5.2f)
-                    path.lineTo(9.2f, 5.2f)
+                    canvas.drawArc(rect, -148f, 308f, false, strokePaint)
+                    path.moveTo(6.23f, 4.8f)
+                    path.lineTo(6.23f, 8.39f)
+                    path.lineTo(9.8f, 8.39f)
                     canvas.drawPath(path, strokePaint)
                 }
                 Kind.LOCATION -> {

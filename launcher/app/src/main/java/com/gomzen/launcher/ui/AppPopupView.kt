@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (on long-press or swipe-right of any app row).
  * - Dependencies: AppRepository, IconLoader, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: AppPopupView (PopupAction, isOpen, updateInsets, show, dismiss).
- * - Side effects: Animates card presentation with emphasized curves; dispatches PopupAction callbacks to HomeActivity.
+ * - Side effects: Animates card presentation with emphasized curves and subtle header-driven 3D tilt; dispatches PopupAction callbacks to HomeActivity.
  */
 package com.gomzen.launcher.ui
 
@@ -148,6 +148,7 @@ class AppPopupView(
         }
         header.addView(appIcon)
         header.addView(title)
+        NiagaraMotion.attach3DTilt(header, card, maxTiltDeg = 3.2f, pressedScale = 0.99f)
         rowsContainer.addView(header)
         rowsContainer.addView(divider(ui.divider))
 

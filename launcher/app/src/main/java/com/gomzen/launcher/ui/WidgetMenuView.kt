@@ -181,18 +181,20 @@ class WidgetMenuView(
             dismiss()
             callbacks.onSpaceAddWidget(page.id, tapXFrac, tapYFrac)
         })
-        val modeLabelRes = if (page.placementMode == PlacementMode.SNAP_GRID) {
+        val isSnap = page.placementMode == PlacementMode.SNAP_GRID
+        val modeLabelRes = if (isSnap) {
             R.string.space_action_mode_snap
         } else {
             R.string.space_action_mode_freeform
         }
-        rowsContainer.addView(row(NiagaraIcons.Kind.HOME, context.getString(modeLabelRes), ui) {
+        val modeIcon = if (isSnap) NiagaraIcons.Kind.SNAP_GRID else NiagaraIcons.Kind.FREEFORM
+        rowsContainer.addView(row(modeIcon, context.getString(modeLabelRes), ui) {
             dismiss()
             callbacks.onSpaceTogglePlacementMode(page.id)
         })
-        if (page.placementMode == PlacementMode.SNAP_GRID) {
+        if (isSnap) {
             val gridLabel = context.getString(R.string.space_action_grid_fmt, page.gridCols, page.gridRows)
-            rowsContainer.addView(row(NiagaraIcons.Kind.RESIZE, gridLabel, ui) {
+            rowsContainer.addView(row(NiagaraIcons.Kind.GRID_SIZE, gridLabel, ui) {
                 dismiss()
                 callbacks.onSpaceConfigureGridSize(page.id)
             })

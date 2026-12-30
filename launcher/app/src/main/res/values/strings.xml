@@ -143,6 +143,8 @@ Header Doc:
 
     <string name="action_add_widget">Add custom widget</string>
     <string name="action_change_wallpaper">Change wallpaper</string>
+    <string name="wallpaper_updated">Wallpaper updated</string>
+    <string name="wallpaper_set_failed">Could not set wallpaper</string>
     <string name="widget_picker_title">Add widget</string>
     <string name="widget_picker_search_hint">Search apps or widgets</string>
     <string name="widget_picker_loading">Loading widgets…</string>

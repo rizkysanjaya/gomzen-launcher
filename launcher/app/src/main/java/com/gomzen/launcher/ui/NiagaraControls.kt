@@ -4,7 +4,7 @@
  * - Used by: HomeActivity, SettingsSheetView, MoveWidgetOverlayView, WidgetResizeBarView, AppPopupView, WidgetMenuView, ConfirmDialog, pickers, dialogs, and overview.
  * - Dependencies: UiTheme, UiDimensions, LauncherFonts, NiagaraIcons, NiagaraMotion, android.content.res.Resources, android.graphics.*, android.os.Bundle, android.util.StateSet, android.view.*, android.view.accessibility.*, android.widget.*.
  * - Public entries: NiagaraSwitchView, NiagaraSliderView, NiagaraChrome.
- * - Side effects: Animates custom switch thumb/track state (cancelled cleanly on detach), renders focus rings on keyboard/D-pad focus for switches/sliders/ripple pills, exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
+ * - Side effects: Animates custom switch thumb/track and slider thumb halo state (respecting Reduce Motion and cancelled cleanly on detach), renders focus rings on keyboard/D-pad focus for switches/sliders/ripple pills, exposes Switch/SeekBar accessibility nodes and slider scroll actions, and handles enabled-aware, cancel-safe touch drag scrubbing on NiagaraSliderView.
  */
 package com.gomzen.launcher.ui
 
@@ -85,7 +85,7 @@ class NiagaraSwitchView(context: Context) : View(context) {
         isChecked = checked
         val target = if (checked) 1f else 0f
         animator?.cancel()
-        if (!animate) {
+        if (!animate || !NiagaraMotion.areAnimationsEnabled(this)) {
             progress = target
             invalidate()
             return
@@ -196,9 +196,12 @@ class NiagaraSliderView(context: Context) : View(context) {
 
     private var theme: UiTheme.Palette = UiTheme.DARK
     private var dragging = false
+    private var thumbProgress = 0f
+    private var thumbAnimator: ValueAnimator? = null
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -296,7 +299,12 @@ class NiagaraSliderView(context: Context) : View(context) {
         activePaint.color = theme.accent
         canvas.drawRoundRect(activeRect, trackH / 2f, trackH / 2f, activePaint)
 
-        val thumbR = if (dragging) 9.5f * d else 8f * d
+        val thumbR = (8f + 1.6f * thumbProgress) * d
+        if (thumbProgress > 0.01f) {
+            val haloAlpha = (Color.alpha(theme.ripple) * 0.9f * thumbProgress).roundToInt().coerceIn(0, 255)
+            haloPaint.color = Color.argb(haloAlpha, Color.red(theme.accent), Color.green(theme.accent), Color.blue(theme.accent))
+            canvas.drawCircle(thumbX, cy, thumbR + 6f * d * thumbProgress, haloPaint)
+        }
         thumbPaint.color = theme.accent
         canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
 
@@ -326,11 +334,33 @@ class NiagaraSliderView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        thumbAnimator?.cancel()
+        thumbAnimator = null
+        thumbProgress = 0f
         if (dragging) {
             dragging = false
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         super.onDetachedFromWindow()
+    }
+
+    private fun animateThumb(active: Boolean) {
+        val target = if (active) 1f else 0f
+        thumbAnimator?.cancel()
+        if (!NiagaraMotion.areAnimationsEnabled(this)) {
+            thumbProgress = target
+            invalidate()
+            return
+        }
+        thumbAnimator = ValueAnimator.ofFloat(thumbProgress, target).apply {
+            duration = if (active) 110L else 180L
+            interpolator = if (active) NiagaraMotion.EMPHASIZED_DECELERATE else NiagaraMotion.SPRING_SETTLE
+            addUpdateListener {
+                thumbProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -344,7 +374,7 @@ class NiagaraSliderView(context: Context) : View(context) {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 dragging = true
                 updateFromX(event.x, padX, usableW)
-                invalidate()
+                animateThumb(true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -356,7 +386,7 @@ class NiagaraSliderView(context: Context) : View(context) {
                 if (!dragging) return false
                 dragging = false
                 updateFromX(event.x, padX, usableW)
-                invalidate()
+                animateThumb(false)
                 onDragFinished?.invoke(value)
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
@@ -364,7 +394,7 @@ class NiagaraSliderView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
                     dragging = false
-                    invalidate()
+                    animateThumb(false)
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
                 return true
@@ -547,6 +577,7 @@ object NiagaraChrome {
             isFocusable = true
             val hPad = dp(ctx, 16)
             val vPad = dp(ctx, 10)
+            minimumHeight = dp(ctx, 40)
             setPadding(hPad, vPad, hPad, vPad)
             background = ripplePill(
                 fillColor = fill,
@@ -606,6 +637,7 @@ object NiagaraChrome {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
+            minimumHeight = dp(ctx, 52)
             setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10))
             background = ripplePill(
                 fillColor = Color.TRANSPARENT,
@@ -672,6 +704,7 @@ object NiagaraChrome {
                     TextView(ctx).apply {
                         text = title
                         textSize = 11.5f
+                        letterSpacing = 0.02f
                         typeface = LauncherFonts.ui(ctx)
                         setTextColor(ui.accent)
                         setPadding(dp(ctx, 12), dp(ctx, 2), dp(ctx, 12), dp(ctx, 6))

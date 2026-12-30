@@ -5,7 +5,7 @@
   - Used by: Android system package manager, launcher HOME intent, Android Auto Backup, UpdateRepository (FileProvider), MediaNotificationListener, LauncherAccessibilityService.
   - Dependencies: LauncherApp, ui.HomeActivity, media.MediaNotificationListener, gesture.LauncherAccessibilityService, androidx.core.content.FileProvider, res/mipmap-anydpi-v26/ic_launcher*.xml, res/values/themes.xml, res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml, res/xml/accessibility_gesture_service.xml, res/xml/file_provider_paths.xml.
   - Public entries: .ui.HomeActivity, .media.MediaNotificationListener, .gesture.LauncherAccessibilityService, androidx.core.content.FileProvider.
-  - Side effects: Requests system launcher/widget/location/network/calendar/install-packages permissions, enables SharedPreferences backup, registers FileProvider for cache/updates/, and registers system-bound services.
+  - Side effects: Requests system launcher/widget/location/network/calendar/set-wallpaper/install-packages permissions, enables SharedPreferences backup, registers FileProvider for cache/updates/, and registers system-bound services.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- hosting widgets. signature-level: the user grants it through the bind flow -->
     <uses-permission

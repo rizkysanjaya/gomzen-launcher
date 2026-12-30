@@ -4,7 +4,7 @@
  * - Used by: HomeActivity (opened from SettingsSheetView).
  * - Dependencies: AppRepository, IconLoader, IconPackInfo, IconShape, IconStyleConfig, WallpaperTheme, UiTheme, UiDimensions, LauncherFonts, NiagaraControls, NiagaraIcons, NiagaraMotion, Tokens, strings.xml.
  * - Public entries: IconStyleSheetView (Callbacks, isOpen, updateViewportSize, updateInsets, open, refreshPreview, applyLiveTheme, dismiss).
- * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen), fetches live drawables from IconLoader for preview tiles, exposes TalkBack labels on controls, and dispatches icon-style change callbacks and haptics.
+ * - Side effects: Animates sheet visibility (cancelling in-flight exit on reopen), applies subtle 3D tilt to live preview card, fetches live drawables from IconLoader for preview tiles, exposes TalkBack labels on controls, and dispatches icon-style change callbacks and haptics.
  */
 package com.gomzen.launcher.ui
 
@@ -285,6 +285,8 @@ class IconStyleSheetView(
     private fun buildPreviewCard(): LinearLayout {
         val card = NiagaraChrome.buildSectionCard(context, ui, null).apply {
             setPadding(context.dp(12), context.dp(16), context.dp(12), context.dp(14))
+        }.also {
+            NiagaraMotion.attach3DTilt(it, maxTiltDeg = 4.2f, pressedScale = 0.985f)
         }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

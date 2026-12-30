@@ -549,8 +549,14 @@ class SettingsSheetView(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
-            minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
+            background = NiagaraChrome.ripplePill(
+                fillColor = Color.TRANSPARENT,
+                rippleColor = ui.ripple,
+                radiusPx = context.dpFloat(16),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, context.dp(2)),
+            )
+            minimumHeight = context.dp(52)
             setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(8))
         }
         row.addView(iconBadge(icon, ui))
@@ -619,7 +625,7 @@ class SettingsSheetView(
         }
         lateinit var slider: NiagaraSliderView
         lateinit var resetBtn: FrameLayout
-        resetBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.RESET, ui, 28, 14) {
+        resetBtn = NiagaraChrome.buildIconCircleButton(context, NiagaraIcons.Kind.RESET, ui, 34, 16) {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val def = HomeLayoutConfig.DEFAULT_ICON_SIZE_DP
             slider.setValue(def)
@@ -672,8 +678,14 @@ class SettingsSheetView(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
-            minimumHeight = context.dp(Tokens.POPUP_ITEM_MIN_HEIGHT_DP)
+            background = NiagaraChrome.ripplePill(
+                fillColor = Color.TRANSPARENT,
+                rippleColor = ui.ripple,
+                radiusPx = context.dpFloat(16),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, context.dp(2)),
+            )
+            minimumHeight = context.dp(52)
             setPadding(context.dp(14), context.dp(8), context.dp(12), context.dp(8))
         }
         row.addView(iconBadge(icon, ui))
@@ -734,8 +746,14 @@ class SettingsSheetView(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = NiagaraChrome.ripplePill(Color.TRANSPARENT, ui.ripple, context.dpFloat(16))
-            minimumHeight = context.dp(50)
+            background = NiagaraChrome.ripplePill(
+                fillColor = Color.TRANSPARENT,
+                rippleColor = ui.ripple,
+                radiusPx = context.dpFloat(16),
+                focusColor = ui.accent,
+                focusStrokeWidthPx = maxOf(2, context.dp(2)),
+            )
+            minimumHeight = context.dp(52)
             setPadding(context.dp(12), context.dp(6), context.dp(14), context.dp(6))
         }
         row.addView(
